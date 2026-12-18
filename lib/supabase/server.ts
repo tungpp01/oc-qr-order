@@ -32,9 +32,12 @@ export function hasValidTableToken(request: Request) {
 }
 
 export async function requireAdmin(request: Request) {
-  if (!request.headers.get('authorization')) return null;
-  const client = createRequestClient(request);
-  const { data, error } = await client.auth.getUser();
+  const authorization = request.headers.get('authorization');
+  if (!authorization) return null;
+  const jwt = authorization.replace(/^Bearer\s+/i, '').trim();
+  if (!jwt) return null;
+  const authClient = createClient(url, anonKey);
+  const { data, error } = await authClient.auth.getUser(jwt);
   if (error || !data.user || data.user.app_metadata?.role !== 'admin') return null;
-  return client;
+  return createRequestClient(request);
 }

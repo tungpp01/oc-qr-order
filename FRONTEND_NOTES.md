@@ -10,11 +10,42 @@
 | Khóa `service_role` không xuất hiện trong code client (`app`, `components`, `lib` phía client) | **Đạt** | Đã quét đệ quy toàn bộ `*.ts`/`*.tsx` trong `app/`, `components/`, `lib/`: `SUPABASE_SERVICE_ROLE_KEY` chỉ xuất hiện duy nhất tại `lib/supabase/server.ts:5` (file server-only của Codex, không được import ở client). |
 | Mock tắt khi `NEXT_PUBLIC_USE_MOCK` không đặt (và tuyệt đối không chạy ở production) | **Đạt** | `isMockEnabled()` tại `lib/api-client.ts` chỉ trả `true` khi `process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_USE_MOCK === 'true'`. Mặc định tắt; khi tắt, mọi lỗi API hiển thị lỗi thật bằng tiếng Việt. |
 
-## 2. Kết quả kiểm thử luồng đầu cuối (Bước 2 — Chờ Supabase dev)
-- **Trạng thái**: **Chờ môi trường Supabase dev** (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`).
-- **Đã chuẩn bị sẵn trên frontend**:
-  - Đã bổ sung khu vực **Chờ thanh toán (`served`)** kèm nút **Đã thanh toán (`paid`)** ngay trên `/admin/kitchen` (đã xác minh chuyển `preparing → served → paid` thành công trên local mock).
-  - Ngay khi PM/Backend báo Supabase dev sẵn sàng và cung cấp `.env.local`, sẽ tắt `NEXT_PUBLIC_USE_MOCK`, chạy lại trọn vẹn luồng đầu cuối: `/b/{token}` → thêm 3 món có tùy chọn → gửi order → bếp thấy realtime + âm báo → `preparing` → `served` → khách thấy cập nhật → `Gọi nhân viên` → bếp đóng (`Xong`) → `Yêu cầu thanh toán` → admin chuyển `paid`, và ghi kết quả từng bước vào mục này.
+## 2. Kết quả kiểm thử trên Supabase dev thật (`quanoc-dev`, tắt `NEXT_PUBLIC_USE_MOCK`)
+
+### 2.1. 9 case Integration Tests (`tests/supabase.integration.test.ts`) — **9/9 PASS**
+
+| # | Test case | Kết quả |
+|---|---|---|
+| 1 | `creates a valid order` | **PASS** |
+| 2 | `ignores a fake client price and calculates the server-side price` | **PASS** |
+| 3 | `rejects an unavailable item` | **PASS** |
+| 4 | `rejects an invalid table token` | **PASS** |
+| 5 | `prevents an anon guest from reading another table order` | **PASS** |
+| 6 | `prevents an anon guest from reading another table request` | **PASS** |
+| 7 | `prevents a guest from invoking the create-order RPC with an anon key` | **PASS** |
+| 8 | `rejects an unauthenticated status update and a skipped state transition` | **PASS** |
+| 9 | `rejects the eleventh order in one minute for a table` | **PASS** |
+
+### 2.2. Luồng đầu cuối trên dữ liệu thật (`http://localhost:3008`, `NEXT_PUBLIC_USE_MOCK=false`)
+
+| Bước | Thao tác kiểm thử | Kết quả |
+|---|---|---|
+| 1 | Mở `/b/20000000-0000-0000-0000-000000000001` (mobile 390×844) | **Đạt** — Không có banner mock, nhận đúng **Bàn 01** từ `GET /api/tables/{token}`, tải đủ 5 nhóm / 15 món từ Supabase. |
+| 2 | Thêm 3 món có tùy chọn (`Ốc hương xào bơ tỏi` Cay nhiều + note `Nhiều tỏi phi`, `Ốc móng tay xào rau muống` Xào tỏi + Xào me, `Nghêu hấp sả` Ít cay) và gửi order | **Đạt** — Giỏ hàng hiện 3 món, `Tạm tính 275.000đ`, gửi `POST /api/orders` thành công (HTTP 201). |
+| 3 | Kiểm tra giá snapshot ở trang theo dõi đơn của khách | **Đạt** — Hiển thị đúng `275.000đ` và đơn giá từng món từ server (`120.000đ`, `85.000đ`, `70.000đ`), trạng thái `Đã nhận đơn`. |
+| 4 | Đăng nhập `/admin/login` bằng Supabase Auth thật (`admin-dev@ocdem.vn`, `role: admin`) | **Đạt** — Vào `/admin/kitchen`, hiện `Realtime đang kết nối` và `Âm báo: Bật`. |
+| 5 | Bếp nhận đơn Bàn 01 → `preparing` → `served` | **Đạt** — Chuyển lần lượt `Đơn mới → Đang chế biến → Chờ thanh toán`. Đã bổ sung RLS policy `admin reads order items` để hiển thị đủ 3 món trên thẻ bếp (đã xác nhận `GET /api/admin/orders` trả đủ 3 `order_items`). |
+| 6 | Khách kiểm tra lại `/b/{token}/orders` | **Đạt** — Thấy trạng thái cập nhật `Đã lên món` và tổng `275.000đ`. |
+| 7 | Khách bấm **Gọi NV** kèm `note` (`Xin thêm đá lạnh - Cho xin 2 xô đá`) | **Đạt** — `POST /api/table-requests` trả 201, bếp thấy ngay ở cột **Yêu cầu từ bàn** kèm đúng nội dung `note` và bấm **Xong** đóng thành công. |
+| 8 | Khách bấm **Yêu cầu thanh toán** → bếp đóng yêu cầu → admin bấm **Đã thanh toán** (`served → paid`) | **Đạt** — `POST /api/table-requests` trả 201 (`Thanh toán Chuyển khoản`), bếp đóng **Xong**, admin chuyển `paid` thành công. |
+| 9 | Khách kiểm tra trạng thái cuối trên `/b/{token}/orders` | **Đạt** — Hiển thị trạng thái `Đã thanh toán` (`275.000đ`). |
+| 10 | Kiểm tra `/admin/tables` tải QR từ `GET /api/admin/tables/qr` | **Đạt** — HTTP 200, hiển thị đủ 15 bàn & 15 mã QR thật từ server. |
+
+### 2.3. Các lỗi thực tế phát hiện & đã sửa trong đợt chạy live
+1. **`supabase/migrations/20261218000003_grant_service_role.sql`**: thiếu `GRANT` quyền bảng/sequence cho `service_role` gây lỗi `42501 permission denied for table categories`.
+2. **`lib/supabase/server.ts` (`requireAdmin`)**: gọi `auth.getUser()` trên client đã gắn `global.headers.authorization` (chữ thường) gây trùng header Authorization trên `undici` (`401` cho toàn bộ `/api/admin/*`). Đã tách client sạch `createClient(url, anonKey).auth.getUser(jwt)`.
+3. **`supabase/migrations/20261218000004_admin_reads_order_items.sql`**: thiếu RLS policy `"admin reads order items"` khiến `GET /api/admin/orders` trả `order_items: []` trên màn hình bếp.
+4. **`lib/format.ts`**: phân biệt lỗi `401` từ API admin (`Phiên đăng nhập quản trị không hợp lệ...`) thay vì hiển thị nhầm thông báo lỗi mã QR bàn.
 
 ## 3. Kiểm tra in QR khổ A4 trên `/admin/tables` (Bước 4)
 - **Cấu trúc in A4**: **Đạt** — `section.hidden.print:block` có lưới `grid-cols-3` với 15 thẻ bàn (`break-inside: avoid`), mỗi thẻ gồm tiêu đề quán, số bàn **BÀN 01–15**, ảnh QR `data:image/png` trỏ đúng `${baseUrl}/b/${token}` và dòng hướng dẫn quét.

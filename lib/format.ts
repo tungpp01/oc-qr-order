@@ -111,6 +111,9 @@ export function mapApiErrorToVietnamese(status: number, rawMessage?: string): st
       ? `Vượt giới hạn gửi đơn từ máy chủ: ${cleanRaw}. Vui lòng đợi một lát rồi thử lại.`
       : 'Bạn đang gửi đơn quá nhanh. Vui lòng đợi một lát rồi thử lại.';
   }
+  if (status === 401 && (msg.includes('admin') || msg.includes('unauthorized') || msg.includes('jwt'))) {
+    return 'Phiên đăng nhập quản trị không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.';
+  }
   if (status === 401 || msg.includes('invalid table token') || msg.includes('missing table token')) {
     return 'Mã QR / token bàn không hợp lệ hoặc đã được xoay mới. Vui lòng quét lại mã QR đặt trên bàn.';
   }
