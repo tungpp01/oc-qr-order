@@ -1,0 +1,712 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  BellRing,
+  CheckCircle2,
+  ClipboardList,
+  Flame,
+  Receipt,
+  Search,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
+import { CartBar } from '@/components/CartBar';
+import { CartSheet } from '@/components/CartSheet';
+import { ItemOptionsModal } from '@/components/ItemOptionsModal';
+import { MenuCard } from '@/components/MenuCard';
+import { OrderStatusPanel } from '@/components/OrderStatusPanel';
+import { ServiceActionsModal } from '@/components/ServiceActionsModal';
+import {
+  ApiClientError,
+  createGuestOrder,
+  createTableRequest,
+  fetchGuestOrders,
+  fetchMenu,
+  fetchTableInfo,
+  isMockEnabled,
+} from '@/lib/api-client';
+import { calculateOptionDelta, formatTime } from '@/lib/format';
+import { createTableBrowserClient } from '@/lib/supabase/client';
+import type {
+  CartItem,
+  CategoryWithItems,
+  MenuItem,
+  OrderRecord,
+  SelectedOption,
+  ServiceRequestItem,
+  TableInfo,
+  TableRequestType,
+} from '@/lib/types';
+
+interface TableOrderClientProps {
+  token: string;
+  initialTab?: 'menu' | 'orders';
+}
+
+export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClientProps) {
+  const [table, setTable] = useState<TableInfo | null>(null);
+  const [tableError, setTableError] = useState<string | null>(null);
+  const [menuError, setMenuError] = useState<string | null>(null);
+  const [loadingInit, setLoadingInit] = useState(true);
+
+  const [categories, setCategories] = useState<CategoryWithItems[]>([]);
+  const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [activeTab, setActiveTab] = useState<'menu' | 'orders'>(initialTab);
+  const [selectedDish, setSelectedDish] = useState<MenuItem | null>(null);
+
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
+
+  const [serviceModal, setServiceModal] = useState<TableRequestType | null>(null);
+  const [recentServiceRequests, setRecentServiceRequests] = useState<ServiceRequestItem[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cartStorageKey = `oc_cart_${token}`;
+  const mockMode = isMockEnabled();
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(cartStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CartItem[];
+        if (Array.isArray(parsed)) setCart(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [cartStorageKey]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(cartStorageKey, JSON.stringify(cart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [cart, cartStorageKey]);
+
+  const fetchOrders = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoadingOrders(true);
+      try {
+        const data = await fetchGuestOrders(token);
+        setOrders(data);
+        setLastUpdatedAt(new Date().toISOString());
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          setTableError(err.message);
+        }
+      } finally {
+        if (!silent) setLoadingOrders(false);
+      }
+    },
+    [token]
+  );
+
+  const refreshMenu = useCallback(async () => {
+    try {
+      const menuData = await fetchMenu();
+      setCategories(menuData);
+      setMenuError(null);
+    } catch (err) {
+      setMenuError(err instanceof Error ? err.message : 'Không thể tải thực đơn.');
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function init() {
+      setLoadingInit(true);
+      setTableError(null);
+      setMenuError(null);
+
+      try {
+        const tableData = await fetchTableInfo(token);
+        if (cancelled) return;
+        setTable(tableData);
+      } catch (err) {
+        if (!cancelled) {
+          setTableError(
+            err instanceof Error ? err.message : 'Mã QR bàn không hợp lệ hoặc không thể kết nối.'
+          );
+          setLoadingInit(false);
+        }
+        return;
+      }
+
+      try {
+        const [menuData, orderData] = await Promise.all([fetchMenu(), fetchGuestOrders(token)]);
+        if (cancelled) return;
+        setCategories(menuData);
+        setOrders(orderData);
+        setLastUpdatedAt(new Date().toISOString());
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof ApiClientError && err.status === 401) {
+            setTableError(err.message);
+          } else {
+            setMenuError(err instanceof Error ? err.message : 'Không thể tải dữ liệu thực đơn.');
+          }
+        }
+      } finally {
+        if (!cancelled) setLoadingInit(false);
+      }
+    }
+
+    init();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // Realtime subscription + visibility-aware polling fallback
+  useEffect(() => {
+    if (!table?.id) return;
+
+    const supabase = !mockMode ? createTableBrowserClient(token) : null;
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+
+    if (supabase) {
+      channel = supabase
+        .channel(`orders-table-${table.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'orders',
+            filter: `table_id=eq.${table.id}`,
+          },
+          () => {
+            fetchOrders(true);
+          }
+        )
+        .subscribe((status) => {
+          setRealtimeConnected(status === 'SUBSCRIBED');
+        });
+    }
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchOrders(true);
+      }
+    }, 5000);
+
+    return () => {
+      clearInterval(interval);
+      setRealtimeConnected(false);
+      if (supabase && channel) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, [table?.id, token, mockMode, fetchOrders]);
+
+  const menuMap = useMemo(() => {
+    const map = new Map<string, MenuItem>();
+    for (const cat of categories) {
+      for (const item of cat.menu_items ?? []) {
+        map.set(item.id, item);
+      }
+    }
+    return map;
+  }, [categories]);
+
+  const cartQtyByDish = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of cart) {
+      map.set(item.menuItem.id, (map.get(item.menuItem.id) ?? 0) + item.quantity);
+    }
+    return map;
+  }, [cart]);
+
+  const cartTotalCount = useMemo(() => cart.reduce((s, i) => s + i.quantity, 0), [cart]);
+  const cartTotalPrice = useMemo(
+    () => cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0),
+    [cart]
+  );
+
+  const estimatedTableTotal = useMemo(() => {
+    return orders
+      .filter((o) => o.status !== 'cancelled' && o.status !== 'paid')
+      .reduce((sum, order) => {
+        if (typeof order.total_amount === 'number' && order.total_amount > 0) {
+          return sum + order.total_amount;
+        }
+        const orderSum = (order.order_items ?? []).reduce((s, oi) => {
+          if (typeof oi.line_total === 'number' && oi.line_total > 0) return s + oi.line_total;
+          const dish = oi.menu_item_id ? menuMap.get(oi.menu_item_id) : undefined;
+          return s + ((dish?.price ?? 0) + calculateOptionDelta(oi.selected_options)) * oi.quantity;
+        }, 0);
+        return sum + orderSum;
+      }, 0);
+  }, [orders, menuMap]);
+
+  const filteredCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return categories
+      .filter((cat) => activeCategoryId === 'all' || cat.id === activeCategoryId)
+      .map((cat) => ({
+        ...cat,
+        menu_items: (cat.menu_items ?? []).filter((item) => {
+          if (!q) return true;
+          return (
+            item.name.toLowerCase().includes(q) ||
+            (item.description ?? '').toLowerCase().includes(q)
+          );
+        }),
+      }))
+      .filter((cat) => cat.menu_items.length > 0);
+  }, [categories, activeCategoryId, searchQuery]);
+
+  const handleAddToCart = (payload: {
+    menuItem: MenuItem;
+    quantity: number;
+    selectedOptionIds: string[];
+    selectedOptions: SelectedOption[];
+    note: string;
+    unitPrice: number;
+  }) => {
+    const optSignature = [...payload.selectedOptionIds].sort().join('|');
+    const cartKey = `${payload.menuItem.id}__${optSignature}__${payload.note.toLowerCase()}`;
+
+    setCart((prev) => {
+      const existingIdx = prev.findIndex((i) => i.cartKey === cartKey);
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        next[existingIdx] = {
+          ...next[existingIdx],
+          quantity: Math.min(99, next[existingIdx].quantity + payload.quantity),
+        };
+        return next;
+      }
+      return [...prev, { cartKey, ...payload }];
+    });
+
+    showToast(`Đã thêm ${payload.quantity}x ${payload.menuItem.name}`);
+  };
+
+  const handleUpdateCartQty = (cartKey: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.cartKey === cartKey ? { ...item, quantity: item.quantity + delta } : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveCartItem = (cartKey: string) => {
+    setCart((prev) => prev.filter((item) => item.cartKey !== cartKey));
+  };
+
+  const handleSubmitOrder = async () => {
+    if (cart.length === 0 || submittingOrder) return;
+    setSubmittingOrder(true);
+    setSubmitError(null);
+
+    try {
+      await createGuestOrder(
+        token,
+        cart.map((item) => ({
+          menuItemId: item.menuItem.id,
+          quantity: item.quantity,
+          selectedOptionIds: item.selectedOptionIds,
+          note: item.note,
+        }))
+      );
+
+      setCart([]);
+      setCartOpen(false);
+      await fetchOrders(true);
+      setActiveTab('orders');
+      showToast('Đã gửi order xuống bếp thành công!');
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setSubmitError(err.message);
+        if (err.rawMessage.toLowerCase().includes('unavailable')) {
+          refreshMenu();
+        }
+        if (err.status === 401) {
+          setTableError(err.message);
+        }
+      } else {
+        setSubmitError('Mất kết nối mạng. Vui lòng kiểm tra Wi-Fi và thử lại.');
+      }
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
+
+  const handleSendServiceRequest = async (payload: {
+    type: TableRequestType;
+    label: string;
+  }): Promise<string | null> => {
+    try {
+      const created = await createTableRequest(token, payload.type);
+      const reqItem: ServiceRequestItem = {
+        id: created.id ?? crypto.randomUUID(),
+        type: payload.type,
+        label: payload.label,
+        createdAt: created.created_at ?? new Date().toISOString(),
+      };
+      setRecentServiceRequests((prev) => [reqItem, ...prev].slice(0, 3));
+      showToast(
+        payload.type === 'request_payment'
+          ? `Đã gửi yêu cầu thanh toán cho Bàn ${String(table?.table_number ?? '').padStart(2, '0')}!`
+          : 'Đã gửi yêu cầu gọi nhân viên xuống quầy!'
+      );
+      return null;
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        if (err.status === 401) setTableError(err.message);
+        return err.message;
+      }
+      return 'Mất kết nối mạng. Vui lòng thử lại.';
+    }
+  };
+
+  if (loadingInit) {
+    return (
+      <div className="min-h-screen bg-shell-bg flex flex-col items-center justify-center px-6 text-center">
+        <div className="w-16 h-16 rounded-2xl bg-brand-100 text-brand-600 flex items-center justify-center animate-pulse mb-4">
+          <Flame className="w-8 h-8" />
+        </div>
+        <p className="text-lg font-bold text-shell-ink">Đang tải thực đơn bàn...</p>
+        <p className="text-sm text-shell-muted mt-1">Ốc Đêm Sài Gòn</p>
+      </div>
+    );
+  }
+
+  if (tableError || !table) {
+    return (
+      <div className="min-h-screen bg-shell-bg flex items-center justify-center px-5">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-shell-border shadow-soft p-7 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-4">
+            <AlertTriangle className="w-8 h-8" />
+          </div>
+          <h1 className="text-2xl font-extrabold text-shell-ink">Mã bàn không hợp lệ</h1>
+          <p className="text-base text-shell-muted mt-2 leading-relaxed">
+            {tableError || 'Mã QR bàn không hợp lệ hoặc đã hết hạn.'}
+          </p>
+          <p className="text-sm text-shell-muted mt-2">
+            Vui lòng quét lại mã QR đặt trên bàn hoặc báo nhân viên hỗ trợ.
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-flex items-center justify-center h-12 px-6 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-base shadow transition"
+          >
+            Về danh sách bàn
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const activeOrderCount = orders.filter(
+    (o) => o.status !== 'cancelled' && o.status !== 'paid'
+  ).length;
+
+  return (
+    <div className="min-h-screen bg-shell-bg pb-28 overflow-x-hidden">
+      <header className="bg-gradient-to-br from-brand-700 via-brand-600 to-amber-600 text-white px-3.5 sm:px-4 pt-4 pb-5 shadow-md">
+        <div className="max-w-lg mx-auto">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-brand-100 text-xs font-semibold">
+                <Flame className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <span className="truncate">Ốc Đêm Sài Gòn</span>
+              </div>
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight mt-0.5 truncate">
+                {table.table_number > 0
+                  ? `Bàn ${String(table.table_number).padStart(2, '0')}`
+                  : 'Bàn của bạn'}
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setServiceModal('call_staff')}
+                className="h-11 px-2.5 sm:px-3 rounded-xl bg-white/15 hover:bg-white/25 active:bg-white/30 backdrop-blur-sm border border-white/25 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition"
+              >
+                <BellRing className="w-4 h-4 text-amber-200 shrink-0" />
+                <span>Gọi NV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setServiceModal('request_payment')}
+                className="h-11 px-2.5 sm:px-3 rounded-xl bg-white text-brand-700 hover:bg-brand-50 font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-sm transition"
+              >
+                <Receipt className="w-4 h-4 shrink-0" />
+                <span>Thanh toán</span>
+              </button>
+            </div>
+          </div>
+
+          {mockMode && (
+            <div className="mt-3 rounded-xl bg-stone-950/25 border border-white/15 px-3 py-1.5 text-xs text-brand-50">
+              DEV MOCK (NEXT_PUBLIC_USE_MOCK=true — tự động tắt ở production)
+            </div>
+          )}
+
+          <div className="mt-4 grid grid-cols-2 gap-2 bg-black/15 p-1 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setActiveTab('menu')}
+              className={`h-11 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition ${
+                activeTab === 'menu'
+                  ? 'bg-white text-brand-700 shadow-sm'
+                  : 'text-white/90 hover:bg-white/10'
+              }`}
+            >
+              <UtensilsCrossed className="w-4 h-4" />
+              <span>Thực đơn</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('orders');
+                fetchOrders(true);
+              }}
+              className={`h-11 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition ${
+                activeTab === 'orders'
+                  ? 'bg-white text-brand-700 shadow-sm'
+                  : 'text-white/90 hover:bg-white/10'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              <span>Theo dõi đơn</span>
+              {activeOrderCount > 0 && (
+                <span
+                  className={`min-w-5 h-5 px-1.5 rounded-full text-xs font-extrabold flex items-center justify-center ${
+                    activeTab === 'orders'
+                      ? 'bg-brand-600 text-white'
+                      : 'bg-amber-300 text-brand-900'
+                  }`}
+                >
+                  {activeOrderCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {menuError && (
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          <div className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-sm text-red-800">
+            <span className="font-semibold">{menuError}</span>
+            <button
+              type="button"
+              onClick={refreshMenu}
+              className="px-3 py-1 rounded-lg bg-red-600 text-white font-bold text-xs shrink-0"
+            >
+              Thử lại
+            </button>
+          </div>
+        </div>
+      )}
+
+      {recentServiceRequests.length > 0 && (
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          <div className="bg-herb-50 border border-teal-200 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm text-herb-700">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="font-semibold truncate">
+                {recentServiceRequests[0].label} ({formatTime(recentServiceRequests[0].createdAt)})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRecentServiceRequests([])}
+              aria-label="Ẩn thông báo"
+              className="p-1 text-herb-700/70 hover:text-herb-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'menu' ? (
+        <>
+          <div className="sticky top-0 z-20 bg-shell-bg/95 backdrop-blur-md border-b border-shell-border/80 pt-3 pb-2.5">
+            <div className="max-w-lg mx-auto px-4 space-y-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-shell-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm món ốc, nghêu, sò, cua ghẹ..."
+                  className="w-full h-11 pl-10 pr-9 rounded-xl bg-white border border-shell-border text-base text-shell-ink placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Xóa tìm kiếm"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-shell-ink"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <nav
+                aria-label="Nhóm món"
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveCategoryId('all')}
+                  className={`h-10 px-4 rounded-full text-sm font-bold whitespace-nowrap transition shrink-0 ${
+                    activeCategoryId === 'all'
+                      ? 'bg-brand-600 text-white shadow-sm'
+                      : 'bg-white text-shell-ink border border-shell-border hover:border-brand-300'
+                  }`}
+                >
+                  Tất cả
+                </button>
+                {categories.map((cat) => {
+                  const active = activeCategoryId === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setActiveCategoryId(cat.id)}
+                      className={`h-10 px-4 rounded-full text-sm font-bold whitespace-nowrap transition shrink-0 ${
+                        active
+                          ? 'bg-brand-600 text-white shadow-sm'
+                          : 'bg-white text-shell-ink border border-shell-border hover:border-brand-300'
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
+
+          <main className="max-w-lg mx-auto px-4 pt-4 space-y-6">
+            {filteredCategories.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-shell-border p-8 text-center">
+                <p className="text-lg font-bold text-shell-ink">Không tìm thấy món phù hợp</p>
+                <p className="text-sm text-shell-muted mt-1">
+                  Thử xóa từ khóa hoặc chuyển sang nhóm &ldquo;Tất cả&rdquo;.
+                </p>
+              </div>
+            ) : (
+              filteredCategories.map((cat) => (
+                <section key={cat.id} aria-labelledby={`cat-${cat.id}`}>
+                  <div className="flex items-center justify-between mb-3 px-1">
+                    <h2
+                      id={`cat-${cat.id}`}
+                      className="text-xl font-extrabold text-shell-ink tracking-tight"
+                    >
+                      {cat.name}
+                    </h2>
+                    <span className="text-xs font-semibold text-shell-muted bg-white border border-shell-border px-2.5 py-1 rounded-full">
+                      {cat.menu_items.length} món
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {cat.menu_items.map((item) => (
+                      <MenuCard
+                        key={item.id}
+                        item={item}
+                        inCartQty={cartQtyByDish.get(item.id) ?? 0}
+                        onSelect={setSelectedDish}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))
+            )}
+          </main>
+        </>
+      ) : (
+        <main className="max-w-lg mx-auto px-4 pt-4">
+          <OrderStatusPanel
+            orders={orders}
+            menuMap={menuMap}
+            loading={loadingOrders}
+            realtimeConnected={realtimeConnected}
+            lastUpdatedAt={lastUpdatedAt}
+            onRefresh={() => fetchOrders(false)}
+            onBackToMenu={() => setActiveTab('menu')}
+            onRequestPayment={() => setServiceModal('request_payment')}
+          />
+        </main>
+      )}
+
+      <CartBar
+        totalCount={cartTotalCount}
+        totalPrice={cartTotalPrice}
+        onOpen={() => {
+          setSubmitError(null);
+          setCartOpen(true);
+        }}
+      />
+
+      <ItemOptionsModal
+        item={selectedDish}
+        onClose={() => setSelectedDish(null)}
+        onConfirm={handleAddToCart}
+      />
+
+      <CartSheet
+        open={cartOpen}
+        tableNumber={table.table_number}
+        items={cart}
+        submitting={submittingOrder}
+        error={submitError}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onRemove={handleRemoveCartItem}
+        onClear={() => setCart([])}
+        onSubmitOrder={handleSubmitOrder}
+      />
+
+      <ServiceActionsModal
+        mode={serviceModal}
+        tableNumber={table.table_number}
+        estimatedTotal={estimatedTableTotal}
+        onClose={() => setServiceModal(null)}
+        onSend={handleSendServiceRequest}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-20 inset-x-4 z-50 flex justify-center pointer-events-none"
+        >
+          <div className="bg-stone-900 text-white px-4 py-3 rounded-2xl shadow-xl text-sm font-bold flex items-center gap-2 max-w-md">
+            <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>{toast}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
