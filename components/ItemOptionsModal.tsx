@@ -275,7 +275,7 @@ export function ItemOptionsModal({ item, onClose, onConfirm }: ItemOptionsModalP
           >
             <span>Thêm vào giỏ</span>
             <span>•</span>
-            <span>{formatVND(lineTotal)}</span>
+            <span>Tạm tính {formatVND(lineTotal)}</span>
           </button>
         </div>
       </div>

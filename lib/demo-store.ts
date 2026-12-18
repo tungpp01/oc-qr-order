@@ -11,6 +11,7 @@ import type {
 } from './types';
 
 export const DEMO_ADMIN_TOKEN = 'demo-admin-jwt-token';
+const DEFAULT_MOCK_RATE_LIMIT = 10;
 
 export const SEED_TABLES: AdminTable[] = Array.from({ length: 15 }, (_, idx) => {
   const num = idx + 1;
@@ -132,6 +133,7 @@ function createInitialDb(): DemoDbState {
         id: '80000000-0000-0000-0000-000000000001',
         table_id: '10000000-0000-0000-0000-000000000003',
         type: 'call_staff',
+        note: 'Xin thêm đá lạnh',
         status: 'open',
         created_at: t1,
         completed_at: null,
@@ -146,11 +148,6 @@ function getDb(): DemoDbState {
     globalForDemo.__ocFullDemoDb = createInitialDb();
   }
   return globalForDemo.__ocFullDemoDb;
-}
-
-export function isDemoMode(): boolean {
-  if (process.env.VITEST) return false;
-  return !process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 }
 
 export function getDemoCategoriesWithItems(): CategoryWithItems[] {
@@ -195,7 +192,9 @@ function createQueryBuilder(table: string, ctx: { token?: string | null; isAdmin
       if (mode === 'select') {
         let rows = ctx.isAdmin ? [...db.tables] : guestTable ? [{ ...guestTable }] : [];
         for (const f of filters) {
-          if (f.type === 'eq') rows = rows.filter((r) => (r as unknown as Record<string, unknown>)[f.col] === f.val);
+          if (f.type === 'eq') {
+            rows = rows.filter((r) => (r as unknown as Record<string, unknown>)[f.col] === f.val);
+          }
         }
         if (orderBy) {
           rows.sort((a, b) => (orderBy!.ascending ? a.table_number - b.table_number : b.table_number - a.table_number));
@@ -408,10 +407,15 @@ function createQueryBuilder(table: string, ctx: { token?: string | null; isAdmin
         return { data: enriched, error: null };
       }
       if (mode === 'insert' && payload) {
+        const rawNote = typeof payload.note === 'string' ? payload.note.trim() : '';
+        if (rawNote.length > 100) {
+          return { data: null, error: { message: 'note must be at most 100 characters' } };
+        }
         const created: TableRequestRecord = {
           id: crypto.randomUUID(),
           table_id: String(payload.table_id),
           type: payload.type as TableRequestType,
+          note: rawNote,
           status: 'open',
           created_at: new Date().toISOString(),
           completed_at: null,
@@ -504,12 +508,20 @@ export function createDemoSupabaseClient(ctx: { token?: string | null; isAdmin?:
         const table = token ? db.tables.find((t) => t.token.toLowerCase() === token.toLowerCase()) : null;
         if (!table) return { data: null, error: { message: 'invalid table token' } };
 
+        const rateLimit =
+          typeof params.p_rate_limit === 'number' && params.p_rate_limit >= 1
+            ? params.p_rate_limit
+            : DEFAULT_MOCK_RATE_LIMIT;
+
         const oneMinAgo = Date.now() - 60_000;
         const recentCount = db.orders.filter(
           (o) => o.table_id === table.id && new Date(o.created_at).getTime() >= oneMinAgo
         ).length;
-        if (recentCount >= 5) {
-          return { data: null, error: { message: 'order rate limit exceeded' } };
+        if (recentCount >= rateLimit) {
+          return {
+            data: null,
+            error: { message: `order rate limit exceeded (${rateLimit} orders/minute)` },
+          };
         }
 
         const items = (params.p_items ?? []) as {

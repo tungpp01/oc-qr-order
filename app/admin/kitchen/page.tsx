@@ -465,6 +465,11 @@ export default function AdminKitchenPage() {
                         >
                           {isPayment ? 'Yêu cầu thanh toán' : 'Gọi nhân viên'}
                         </p>
+                        {req.note && (
+                          <p className="text-sm font-semibold text-stone-700 mt-0.5 break-words">
+                            {req.note}
+                          </p>
+                        )}
                         <p className="text-xs font-semibold text-stone-500 mt-0.5">
                           {formatTime(req.created_at)} • {formatElapsedMinutes(req.created_at)}
                         </p>

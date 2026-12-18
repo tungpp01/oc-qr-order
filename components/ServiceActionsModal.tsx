@@ -8,9 +8,9 @@ import type { TableRequestType } from '@/lib/types';
 interface ServiceActionsModalProps {
   mode: TableRequestType | null;
   tableNumber: number;
-  estimatedTotal: number;
+  serverTotal: number | null;
   onClose: () => void;
-  onSend: (payload: { type: TableRequestType; label: string }) => Promise<string | null>;
+  onSend: (payload: { type: TableRequestType; note: string; label: string }) => Promise<string | null>;
 }
 
 const STAFF_REASONS = [
@@ -20,15 +20,18 @@ const STAFF_REASONS = [
   'Xin thêm muối ớt xanh / nước chấm',
 ];
 
+const MAX_NOTE_LENGTH = 100;
+
 export function ServiceActionsModal({
   mode,
   tableNumber,
-  estimatedTotal,
+  serverTotal,
   onClose,
   onSend,
 }: ServiceActionsModalProps) {
   const [selectedReason, setSelectedReason] = useState(STAFF_REASONS[0]);
   const [paymentMethod, setPaymentMethod] = useState<'Tiền mặt' | 'Chuyển khoản'>('Chuyển khoản');
+  const [noteInput, setNoteInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,14 +43,26 @@ export function ServiceActionsModal({
     setSending(true);
     setError(null);
     try {
-      const label = isStaff
-        ? selectedReason
-        : `Yêu cầu thanh toán (${paymentMethod})`;
-      const errMsg = await onSend({ type: mode, label });
+      const customTrimmed = noteInput.trim();
+      const rawNote = isStaff
+        ? customTrimmed
+          ? `${selectedReason} - ${customTrimmed}`
+          : selectedReason
+        : customTrimmed
+          ? `${paymentMethod} - ${customTrimmed}`
+          : `Thanh toán ${paymentMethod}`;
+      const finalNote = rawNote.slice(0, MAX_NOTE_LENGTH);
+
+      const errMsg = await onSend({
+        type: mode,
+        note: finalNote,
+        label: finalNote,
+      });
       if (errMsg) {
         setError(errMsg);
         return;
       }
+      setNoteInput('');
       onClose();
     } finally {
       setSending(false);
@@ -127,9 +142,9 @@ export function ServiceActionsModal({
           ) : (
             <div className="space-y-4">
               <div className="rounded-2xl bg-shell-bg border border-shell-border p-4 flex items-center justify-between">
-                <span className="text-base font-semibold text-shell-muted">Tạm tính hiện tại</span>
+                <span className="text-base font-semibold text-shell-muted">Tổng hóa đơn hiện tại</span>
                 <span className="text-2xl font-extrabold text-brand-700">
-                  {formatVND(estimatedTotal)}
+                  {serverTotal != null ? formatVND(serverTotal) : 'Tính tại quầy'}
                 </span>
               </div>
 
@@ -164,6 +179,26 @@ export function ServiceActionsModal({
               </div>
             </div>
           )}
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="service-request-note" className="text-sm font-bold text-shell-ink">
+                Ghi chú thêm <span className="font-normal text-shell-muted">(tùy chọn)</span>
+              </label>
+              <span className="text-xs font-semibold text-shell-muted">
+                {noteInput.length}/{MAX_NOTE_LENGTH}
+              </span>
+            </div>
+            <input
+              id="service-request-note"
+              type="text"
+              maxLength={MAX_NOTE_LENGTH}
+              value={noteInput}
+              onChange={(e) => setNoteInput(e.target.value.slice(0, MAX_NOTE_LENGTH))}
+              placeholder={isStaff ? 'Ví dụ: Cho xin 2 chén và 1 xô đá' : 'Ví dụ: Xuất hóa đơn giúp bàn'}
+              className="w-full h-12 rounded-xl border border-shell-border bg-shell-bg px-3.5 text-base text-shell-ink placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
         </div>
 
         <div className="px-5 pt-2 pb-safe">

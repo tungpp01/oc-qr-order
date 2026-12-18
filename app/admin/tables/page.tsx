@@ -18,16 +18,16 @@ import { useAdminAuth } from '@/components/AdminGuard';
 import {
   createAdminTable,
   deleteAdminTable,
-  fetchAdminTables,
+  fetchAdminTablesQr,
   rotateAdminTableToken,
 } from '@/lib/api-client';
-import type { AdminTable } from '@/lib/types';
+import type { AdminTableWithQr } from '@/lib/types';
 
 export default function AdminTablesPage() {
   const { session } = useAdminAuth();
-  const [tables, setTables] = useState<AdminTable[]>([]);
+  const [tables, setTables] = useState<AdminTableWithQr[]>([]);
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
-  const [baseUrl, setBaseUrl] = useState('');
+  const [qrErrorMap, setQrErrorMap] = useState<Record<string, string>>({});
   const [newTableNumber, setNewTableNumber] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -39,22 +39,21 @@ export default function AdminTablesPage() {
     setTimeout(() => setToast(null), 3000);
   };
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setBaseUrl(window.location.origin);
-    }
-  }, []);
-
   const loadTables = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await fetchAdminTables(session.accessToken);
+      const list = await fetchAdminTablesQr(session.accessToken);
       setTables(list);
       const maxNum = list.reduce((m, t) => Math.max(m, t.table_number), 0);
       setNewTableNumber(String(maxNum + 1));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách bàn.');
+      setTables([]);
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể tải danh sách bàn & URL QR từ máy chủ.'
+      );
     } finally {
       setLoading(false);
     }
@@ -64,26 +63,45 @@ export default function AdminTablesPage() {
     loadTables();
   }, [loadTables]);
 
-  // Generate QR data URLs whenever tables or baseUrl change
+  // Generate QR data URLs strictly from server-provided `table.url`
   useEffect(() => {
-    if (!baseUrl || tables.length === 0) return;
+    if (tables.length === 0) {
+      setQrMap({});
+      setQrErrorMap({});
+      return;
+    }
+
     let cancelled = false;
-    const cleanBase = baseUrl.replace(/\/$/, '');
 
     async function buildQrs() {
-      const entries = await Promise.all(
+      const nextMap: Record<string, string> = {};
+      const nextErrors: Record<string, string> = {};
+
+      await Promise.all(
         tables.map(async (table) => {
-          const url = `${cleanBase}/b/${table.token}`;
-          const dataUrl = await QRCode.toDataURL(url, {
-            width: 360,
-            margin: 2,
-            color: { dark: '#1C1917', light: '#FFFFFF' },
-          });
-          return [table.id, dataUrl] as const;
+          if (!table.url) {
+            nextErrors[table.id] = 'Máy chủ không trả về URL QR cho bàn này.';
+            return;
+          }
+          try {
+            const dataUrl = await QRCode.toDataURL(table.url, {
+              width: 360,
+              margin: 2,
+              color: { dark: '#1C1917', light: '#FFFFFF' },
+            });
+            nextMap[table.id] = dataUrl;
+          } catch (err) {
+            nextErrors[table.id] =
+              err instanceof Error
+                ? `Lỗi tạo mã QR: ${err.message}`
+                : 'Không thể tạo mã QR.';
+          }
         })
       );
+
       if (!cancelled) {
-        setQrMap(Object.fromEntries(entries));
+        setQrMap(nextMap);
+        setQrErrorMap(nextErrors);
       }
     }
 
@@ -91,7 +109,7 @@ export default function AdminTablesPage() {
     return () => {
       cancelled = true;
     };
-  }, [tables, baseUrl]);
+  }, [tables]);
 
   const handleAddTable = async (e: FormEvent) => {
     e.preventDefault();
@@ -113,7 +131,7 @@ export default function AdminTablesPage() {
     }
   };
 
-  const handleRotateToken = async (table: AdminTable) => {
+  const handleRotateToken = async (table: AdminTableWithQr) => {
     if (
       !confirm(
         `Xoay token mới cho Bàn ${String(table.table_number).padStart(2, '0')}?\nMã QR cũ in trước đó sẽ ngừng hoạt động ngay lập tức.`
@@ -134,7 +152,7 @@ export default function AdminTablesPage() {
     }
   };
 
-  const handleDeleteTable = async (table: AdminTable) => {
+  const handleDeleteTable = async (table: AdminTableWithQr) => {
     if (
       !confirm(
         `Xóa Bàn ${String(table.table_number).padStart(2, '0')}? (Không thể xóa bàn đã có order/yêu cầu)`
@@ -159,37 +177,47 @@ export default function AdminTablesPage() {
     }
   };
 
-  const handleDownloadQrPng = async (table: AdminTable) => {
-    const cleanBase = baseUrl.replace(/\/$/, '');
-    const targetUrl = `${cleanBase}/b/${table.token}`;
-    const qrDataUrl = await QRCode.toDataURL(targetUrl, {
-      width: 560,
-      margin: 2,
-      color: { dark: '#1C1917', light: '#FFFFFF' },
-    });
+  const handleDownloadQrPng = async (table: AdminTableWithQr) => {
+    setError(null);
+    setBusyId(`dl-${table.id}`);
+    try {
+      if (!table.url) {
+        throw new Error('Thiếu URL QR từ máy chủ.');
+      }
+      const qrDataUrl = await QRCode.toDataURL(table.url, {
+        width: 560,
+        margin: 2,
+        color: { dark: '#1C1917', light: '#FFFFFF' },
+      });
 
-    // Compose a clean printable card PNG with table number
-    const canvas = document.createElement('canvas');
-    canvas.width = 680;
-    canvas.height = 860;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Không thể tải ảnh mã QR để xuất PNG.'));
+        el.src = qrDataUrl;
+      });
 
-    ctx.fillStyle = '#FFFBF5';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = 680;
+      canvas.height = 860;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Trình duyệt không hỗ trợ tạo ảnh PNG từ Canvas.');
+      }
 
-    ctx.fillStyle = '#D9480F';
-    ctx.fillRect(0, 0, canvas.width, 130);
+      ctx.fillStyle = '#FFFBF5';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('ỐC ĐÊM SÀI GÒN', canvas.width / 2, 62);
-    ctx.font = '600 22px sans-serif';
-    ctx.fillText('QUÉT MÃ QR ĐỂ GỌI MÓN TẠI BÀN', canvas.width / 2, 102);
+      ctx.fillStyle = '#D9480F';
+      ctx.fillRect(0, 0, canvas.width, 130);
 
-    const img = new Image();
-    img.onload = () => {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ỐC ĐÊM SÀI GÒN', canvas.width / 2, 62);
+      ctx.font = '600 22px sans-serif';
+      ctx.fillText('QUÉT MÃ QR ĐỂ GỌI MÓN TẠI BÀN', canvas.width / 2, 102);
+
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(60, 165, 560, 560);
       ctx.drawImage(img, 60, 165, 560, 560);
@@ -198,15 +226,21 @@ export default function AdminTablesPage() {
       ctx.font = 'bold 58px sans-serif';
       ctx.fillText(`BÀN ${String(table.table_number).padStart(2, '0')}`, canvas.width / 2, 800);
 
+      const pngUrl = canvas.toDataURL('image/png');
       const link = document.createElement('a');
       link.download = `QR-Ban-${String(table.table_number).padStart(2, '0')}.png`;
-      link.href = canvas.toDataURL('image/png');
+      link.href = pngUrl;
       link.click();
-    };
-    img.src = qrDataUrl;
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? `Không thể tải mã QR Bàn ${String(table.table_number).padStart(2, '0')}: ${err.message}`
+          : 'Không thể tải ảnh mã QR PNG.'
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
-
-  const cleanBase = baseUrl.replace(/\/$/, '');
 
   return (
     <main className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6 print:max-w-none print:p-0">
@@ -216,7 +250,7 @@ export default function AdminTablesPage() {
           <div>
             <h1 className="text-2xl font-extrabold text-stone-900">Quản lý Bàn & Mã QR</h1>
             <p className="text-sm text-stone-500 mt-0.5">
-              Tổng cộng {tables.length} bàn • Xoay token khi cần vô hiệu hóa mã QR cũ
+              Tổng cộng {tables.length} bàn • URL mã QR lấy trực tiếp từ cấu hình <code className="font-mono text-xs bg-stone-200 px-1.5 py-0.5 rounded">BASE_URL</code> của máy chủ
             </p>
           </div>
 
@@ -241,20 +275,13 @@ export default function AdminTablesPage() {
           </div>
         </div>
 
-        {/* Add table + Base URL bar */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-          <div className="flex-1 max-w-xl">
-            <label htmlFor="qr-base-url" className="block text-xs font-bold text-stone-500 uppercase mb-1">
-              Tên miền / Base URL gắn trong mã QR
-            </label>
-            <input
-              id="qr-base-url"
-              type="url"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://ten-mien-quan-oc.vercel.app"
-              className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-sm font-mono"
-            />
+        {/* Add table bar */}
+        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-wrap items-end justify-between gap-4">
+          <div className="text-sm text-stone-600">
+            <p className="font-bold text-stone-800">Thêm bàn mới hoặc xoay token bảo mật</p>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Khi xoay token, mã QR cũ sẽ lập tức không còn hợp lệ.
+            </p>
           </div>
 
           <form onSubmit={handleAddTable} className="flex items-end gap-2.5">
@@ -296,11 +323,16 @@ export default function AdminTablesPage() {
         <div className="print:hidden bg-white rounded-2xl border border-stone-200 p-10 text-center text-stone-500 font-semibold">
           Đang tải danh sách bàn...
         </div>
+      ) : tables.length === 0 ? (
+        <div className="print:hidden bg-white rounded-2xl border border-stone-200 p-10 text-center text-stone-500 font-semibold">
+          Không có dữ liệu bàn để hiển thị.
+        </div>
       ) : (
         <div className="print:hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {tables.map((table) => {
             const qrSrc = qrMap[table.id];
-            const isBusy = busyId === table.id;
+            const qrErr = qrErrorMap[table.id];
+            const isBusy = busyId === table.id || busyId === `dl-${table.id}`;
             const tableLabel = `Bàn ${String(table.table_number).padStart(2, '0')}`;
             return (
               <article
@@ -320,24 +352,30 @@ export default function AdminTablesPage() {
                 </div>
 
                 <div className="p-4 flex flex-col items-center">
-                  <div className="w-44 h-44 rounded-xl border border-stone-200 bg-white p-2 flex items-center justify-center">
-                    {qrSrc ? (
+                  <div className="w-44 h-44 rounded-xl border border-stone-200 bg-white p-2 flex items-center justify-center text-center">
+                    {qrErr ? (
+                      <div className="text-xs font-semibold text-red-700 px-2">
+                        <AlertCircle className="w-5 h-5 mx-auto mb-1 text-red-600" />
+                        <span>{qrErr}</span>
+                      </div>
+                    ) : qrSrc ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={qrSrc} alt={`QR ${tableLabel}`} className="w-full h-full" />
                     ) : (
                       <span className="text-xs text-stone-400">Đang tạo QR...</span>
                     )}
                   </div>
-                  <p className="mt-2.5 text-[11px] font-mono text-stone-500 break-all text-center line-clamp-1">
-                    {table.token}
+                  <p className="mt-2.5 text-[11px] font-mono text-stone-500 break-all text-center line-clamp-2">
+                    {table.url}
                   </p>
                 </div>
 
                 <div className="px-3.5 py-3 bg-stone-50 border-t border-stone-200 grid grid-cols-3 gap-2 mt-auto">
                   <button
                     type="button"
+                    disabled={isBusy || Boolean(qrErr)}
                     onClick={() => handleDownloadQrPng(table)}
-                    className="h-10 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1"
+                    className="h-10 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-stone-300 text-white font-bold text-xs inline-flex items-center justify-center gap-1"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Tải QR</span>
@@ -372,6 +410,7 @@ export default function AdminTablesPage() {
         <div className="grid grid-cols-3 gap-4">
           {tables.map((table) => {
             const qrSrc = qrMap[table.id];
+            const qrErr = qrErrorMap[table.id];
             const label = `BÀN ${String(table.table_number).padStart(2, '0')}`;
             return (
               <div
@@ -384,14 +423,16 @@ export default function AdminTablesPage() {
                 </p>
                 <p className="text-2xl font-black text-stone-950 mt-0.5">{label}</p>
                 <div className="my-2 w-40 h-40 flex items-center justify-center">
-                  {qrSrc && (
+                  {qrErr ? (
+                    <span className="text-xs text-red-700 font-bold">{qrErr}</span>
+                  ) : qrSrc ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={qrSrc} alt={label} className="w-full h-full" />
-                  )}
+                  ) : null}
                 </div>
                 <p className="text-xs font-bold text-stone-800">Quét QR để gọi món tại bàn</p>
                 <p className="text-[9px] font-mono text-stone-500 mt-0.5 truncate max-w-full">
-                  {cleanBase}/b/{table.token.slice(0, 8)}…
+                  {table.url}
                 </p>
               </div>
             );

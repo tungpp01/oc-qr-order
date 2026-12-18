@@ -102,23 +102,14 @@ export const VALID_NEXT_ORDER_STATUSES: Record<OrderStatus, OrderStatus[]> = {
   cancelled: [],
 };
 
-export function calculateOptionDelta(options: SelectedOption[] | unknown): number {
-  if (!Array.isArray(options)) return 0;
-  return options.reduce((sum, opt) => {
-    if (opt && typeof opt === 'object') {
-      const rec = opt as SelectedOption;
-      const delta = Number(rec.priceDelta ?? rec.price_delta ?? 0);
-      return sum + (Number.isFinite(delta) ? delta : 0);
-    }
-    return sum;
-  }, 0);
-}
-
 export function mapApiErrorToVietnamese(status: number, rawMessage?: string): string {
-  const msg = (rawMessage ?? '').toLowerCase();
+  const cleanRaw = (rawMessage ?? '').trim();
+  const msg = cleanRaw.toLowerCase();
 
   if (status === 429 || msg.includes('rate limit')) {
-    return 'Bạn đang gửi quá nhiều order (tối đa 5 đơn/phút cho mỗi bàn). Vui lòng đợi 1 phút rồi thử lại.';
+    return cleanRaw
+      ? `Vượt giới hạn gửi đơn từ máy chủ: ${cleanRaw}. Vui lòng đợi một lát rồi thử lại.`
+      : 'Bạn đang gửi đơn quá nhanh. Vui lòng đợi một lát rồi thử lại.';
   }
   if (status === 401 || msg.includes('invalid table token') || msg.includes('missing table token')) {
     return 'Mã QR / token bàn không hợp lệ hoặc đã được xoay mới. Vui lòng quét lại mã QR đặt trên bàn.';
@@ -133,7 +124,7 @@ export function mapApiErrorToVietnamese(status: number, rawMessage?: string): st
     return 'Bạn không có quyền thực hiện thao tác này.';
   }
   if (status === 404) {
-    return 'Không tìm thấy dữ liệu yêu cầu.';
+    return cleanRaw || 'Không tìm thấy dữ liệu yêu cầu.';
   }
-  return rawMessage || 'Có lỗi xảy ra khi kết nối máy chủ. Vui lòng thử lại.';
+  return cleanRaw || 'Có lỗi xảy ra khi kết nối máy chủ. Vui lòng thử lại.';
 }

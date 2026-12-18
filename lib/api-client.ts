@@ -1,11 +1,11 @@
 'use client';
 
 import { createDemoSupabaseClient, getDemoCategoriesWithItems } from './demo-store';
-import { isValidUuid, mapApiErrorToVietnamese } from './format';
-import { createTableBrowserClient } from './supabase/client';
+import { mapApiErrorToVietnamese } from './format';
 import type {
   AdminCategory,
   AdminTable,
+  AdminTableWithQr,
   CategoryWithItems,
   ItemOption,
   MenuItem,
@@ -69,37 +69,22 @@ function adminHeaders(accessToken: string): Record<string, string> {
 // ---------------- GUEST APIs ----------------
 
 export async function fetchTableInfo(token: string): Promise<TableInfo> {
-  if (!isValidUuid(token)) {
-    throw new ApiClientError(401, 'Invalid table token');
-  }
-
   if (isMockEnabled()) {
     const mock = createDemoSupabaseClient({ token });
     const { data, error } = await mock.from('tables').select('id,table_number').maybeSingle();
     if (error) throw new ApiClientError(400, error.message);
-    if (!data) throw new ApiClientError(401, 'Invalid table token');
+    if (!data) throw new ApiClientError(404, 'Table not found');
     return data as TableInfo;
   }
 
-  // First try reading own table via Supabase RLS policy ("guest reads own table")
-  const supabase = createTableBrowserClient(token);
-  if (supabase) {
-    const { data, error } = await supabase
-      .from('tables')
-      .select('id,table_number')
-      .maybeSingle();
-    if (error) throw new ApiClientError(400, error.message);
-    if (!data) throw new ApiClientError(401, 'Invalid table token');
-    return data as TableInfo;
-  }
-
-  // Fallback when browser Supabase env isn't set: verify token via GET /api/orders/status
-  const check = await fetch('/api/orders/status', {
-    headers: { 'x-table-token': token },
+  const res = await fetch(`/api/tables/${encodeURIComponent(token)}`, {
     cache: 'no-store',
   });
-  await parseJsonOrThrow<OrderRecord[]>(check);
-  return { id: token, table_number: 0 };
+  const data = await parseJsonOrThrow<{ table_number: number; id?: string }>(res);
+  if (typeof data?.table_number !== 'number' || data.table_number < 1) {
+    throw new ApiClientError(404, 'Table not found');
+  }
+  return data;
 }
 
 export async function fetchMenu(): Promise<CategoryWithItems[]> {
@@ -130,7 +115,7 @@ export async function createGuestOrder(
 ): Promise<{ id: string; status: OrderStatus; total_amount?: number }> {
   if (isMockEnabled()) {
     const mock = createDemoSupabaseClient({ token });
-    const { data, error } = await mock.rpc('create_order', { p_items: items });
+    const { data, error } = await mock.rpc('create_order', { p_items: items, p_rate_limit: 10 });
     if (error) {
       const status = error.message.includes('rate limit')
         ? 429
@@ -155,20 +140,30 @@ export async function createGuestOrder(
 
 export async function createTableRequest(
   token: string,
-  type: TableRequestType
+  type: TableRequestType,
+  note?: string
 ): Promise<TableRequestRecord> {
+  const trimmedNote = typeof note === 'string' ? note.trim().slice(0, 100) : '';
+
   if (isMockEnabled()) {
     const mock = createDemoSupabaseClient({ token });
     const { data: tbl, error: tblErr } = await mock.from('tables').select('id').single();
     if (tblErr || !tbl) throw new ApiClientError(401, 'Invalid table token');
     const { data, error } = await mock
       .from('table_requests')
-      .insert({ table_id: (tbl as TableInfo).id, type })
+      .insert({
+        table_id: (tbl as TableInfo).id,
+        type,
+        note: trimmedNote,
+      })
       .select()
       .single();
     if (error) throw new ApiClientError(400, error.message);
     return data as TableRequestRecord;
   }
+
+  const body: { type: TableRequestType; note?: string } = { type };
+  if (trimmedNote) body.note = trimmedNote;
 
   const res = await fetch('/api/table-requests', {
     method: 'POST',
@@ -176,7 +171,7 @@ export async function createTableRequest(
       'Content-Type': 'application/json',
       'x-table-token': token,
     },
-    body: JSON.stringify({ type }),
+    body: JSON.stringify(body),
   });
   return parseJsonOrThrow<TableRequestRecord>(res);
 }
@@ -468,18 +463,22 @@ export async function deleteAdminItemOption(accessToken: string, optionId: strin
 
 // ---------------- ADMIN: TABLES & QR ----------------
 
-export async function fetchAdminTables(accessToken: string): Promise<AdminTable[]> {
+export async function fetchAdminTablesQr(accessToken: string): Promise<AdminTableWithQr[]> {
   if (isMockEnabled()) {
     const mock = createDemoSupabaseClient({ isAdmin: true });
     const { data, error } = await mock.from('tables').select('*').order('table_number');
     if (error) throw new ApiClientError(400, error.message);
-    return (data ?? []) as AdminTable[];
+    const mockBase = 'http://localhost:3000';
+    return ((data ?? []) as AdminTable[]).map((t) => ({
+      ...t,
+      url: `${mockBase}/b/${t.token}`,
+    }));
   }
-  const res = await fetch('/api/admin/tables', {
+  const res = await fetch('/api/admin/tables/qr', {
     headers: adminHeaders(accessToken),
     cache: 'no-store',
   });
-  return parseJsonOrThrow<AdminTable[]>(res);
+  return parseJsonOrThrow<AdminTableWithQr[]>(res);
 }
 
 export async function createAdminTable(

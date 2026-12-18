@@ -23,9 +23,21 @@
   - Cần mở `http://localhost:3006/admin/tables` (hoặc URL LAN/Vercel), đổi ô **Base URL** sang địa chỉ mạng LAN/domain thật, nhấn **"In tất cả QR (Khổ A4)"** → chọn **Save as PDF**, sau đó dùng điện thoại thật quét thử mã QR để xác nhận mở đúng trang `/b/{token}`.
 
 ## 4. Đề xuất chuyển cho Backend (Codex)
-1. **Endpoint `GET /api/table`** *(tùy chọn)*: Hiện `API.md` chưa có route đọc `table_number` từ `x-table-token`. Frontend đang đọc trực tiếp bảng `public.tables` qua Supabase browser client (dùng RLS `"guest reads own table"`). Đề xuất bổ sung `GET /api/table` nếu muốn toàn bộ lời gọi đi qua Next.js API.
+1. **Bổ sung các cột giá snapshot vào `GET /api/orders/status`**: Hiện `app/api/orders/status/route.ts` chỉ select `id,status,created_at,updated_at,order_items(id,menu_item_id,quantity,selected_options,note)`, chưa select `total_amount` và `order_items(unit_price,options_price,line_total)` như `GET /api/admin/orders`. Do frontend đã xóa hoàn toàn logic tự tính lại giá từ menu hiện tại, đề xuất Codex bổ sung 4 cột snapshot này vào `GET /api/orders/status` để trang theo dõi đơn của khách hiển thị đúng giá từ server.
 2. **Supabase Realtime cho trang khách với `x-table-token`**: Realtime WebSocket kiểm tra RLS bằng JWT, không truyền custom HTTP header `x-table-token`. Frontend đã kết hợp Realtime + polling 5s cho trang khách; màn hình bếp `/admin/kitchen` dùng Admin JWT nên Realtime hoạt động trực tiếp.
-3. **Ghi chú chi tiết cho `POST /api/table-requests`** *(tùy chọn)*: Hiện bảng `table_requests` chỉ lưu `type` (`call_staff` / `request_payment`). Nếu muốn bếp thấy chi tiết (vd *"Xin thêm đá"*), đề xuất thêm cột `note text default ''`.
+
+## 5. Kết quả cập nhật & kiểm thử 7 mục đồng bộ API.md mới nhất
+- `npx tsc --noEmit`: **0 lỗi**.
+- `npm test`: **16 passed** (`security-contract.test.ts` 6/6, `table-lookup-and-requests.test.ts` 4/4, `order-flow.test.ts` 6/6; `supabase.integration.test.ts` 9 skipped).
+- Kiểm thử thực tế trên trình duyệt (`http://localhost:3007`, `NEXT_PUBLIC_USE_MOCK=true`):
+  1. `/b/bad-token` gọi `GET /api/tables/{token}` → hiển thị ngay **"Mã QR không hợp lệ"** (không fallback `table_number = 0`).
+  2. Màn hình `360×800`: nút `+ Thêm` nằm gọn trong thẻ món (cách mép phải `13px`, không tràn).
+  3. `ItemOptionsModal` & `CartSheet`: đều gắn nhãn **"Tạm tính"** trước khi gửi đơn.
+  4. `OrderStatusPanel` & `TableOrderClient`: chỉ hiển thị giá snapshot server (`total_amount`, `unit_price`, `options_price`, `line_total`) bằng điều kiện `!= null` (hợp lệ cả giá `0đ`), đã xóa logic tính lại từ menu.
+  5. `lib/format.ts`: lỗi rate limit `429` lấy trực tiếp từ thông báo server (bỏ hardcode `"5 đơn/phút"`).
+  6. `ServiceActionsModal` & `/admin/kitchen`: gửi lý do + ghi chú vào `note` (`maxLength=100`, bộ đếm `.../100`) tới `POST /api/table-requests` và hiển thị `note` trên cột yêu cầu từ bàn của bếp.
+  7. `/admin/tables`: lấy URL QR từ `GET /api/admin/tables/qr`, bỏ ô nhập Base URL và `window.location.origin`, bọc `try/catch` cho tạo QR và tải PNG; hiển thị đủ 15 mã QR & URL từ server.
+  8. `lib/demo-store.ts`: cập nhật mock rate limit mặc định `10 đơn/phút` và hỗ trợ `p_rate_limit` + `note` trên `table_requests`.
 
 ## 5. Lỗi / hạn chế còn tồn đọng ở Frontend
 1. **Chưa smoke-test trên Supabase thật** (đang chờ `.env.local` Supabase dev ở Bước 2).

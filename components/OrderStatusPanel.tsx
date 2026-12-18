@@ -12,12 +12,11 @@ import {
 } from 'lucide-react';
 import {
   ORDER_STATUS_META,
-  calculateOptionDelta,
   formatTime,
   formatVND,
   getDishImage,
 } from '@/lib/format';
-import type { MenuItem, OrderRecord } from '@/lib/types';
+import type { MenuItem, OrderItemRecord, OrderRecord } from '@/lib/types';
 
 interface OrderStatusPanelProps {
   orders: OrderRecord[];
@@ -36,6 +35,27 @@ const STEPS = [
   { key: 'served', label: 'Đã lên món', icon: CheckCircle2 },
 ] as const;
 
+function getOrderItemSnapshotTotal(oi: OrderItemRecord): number | null {
+  if (oi.line_total != null) return oi.line_total;
+  if (oi.unit_price != null) {
+    return (oi.unit_price + (oi.options_price ?? 0)) * oi.quantity;
+  }
+  return null;
+}
+
+function getOrderSnapshotTotal(order: OrderRecord): number | null {
+  if (order.total_amount != null) return order.total_amount;
+  const items = order.order_items ?? [];
+  if (items.length === 0) return null;
+  let sum = 0;
+  for (const oi of items) {
+    const itemTotal = getOrderItemSnapshotTotal(oi);
+    if (itemTotal == null) return null;
+    sum += itemTotal;
+  }
+  return sum;
+}
+
 export function OrderStatusPanel({
   orders,
   menuMap,
@@ -47,19 +67,16 @@ export function OrderStatusPanel({
   onRequestPayment,
 }: OrderStatusPanelProps) {
   const activeOrders = orders.filter((o) => o.status !== 'cancelled');
-  const tableTotal = activeOrders.reduce((sum, order) => {
-    if (typeof order.total_amount === 'number' && order.total_amount > 0) {
-      return sum + order.total_amount;
+
+  let hasAnySnapshotTotal = false;
+  let tableTotal = 0;
+  for (const order of activeOrders) {
+    const orderTotal = getOrderSnapshotTotal(order);
+    if (orderTotal != null) {
+      hasAnySnapshotTotal = true;
+      tableTotal += orderTotal;
     }
-    const orderSum = (order.order_items ?? []).reduce((s, oi) => {
-      if (typeof oi.line_total === 'number' && oi.line_total > 0) return s + oi.line_total;
-      const dish = oi.menu_item_id ? menuMap.get(oi.menu_item_id) : undefined;
-      const base = dish?.price ?? 0;
-      const delta = calculateOptionDelta(oi.selected_options);
-      return s + (base + delta) * oi.quantity;
-    }, 0);
-    return sum + orderSum;
-  }, 0);
+  }
 
   const totalDishes = activeOrders.reduce(
     (sum, o) => sum + (o.order_items ?? []).reduce((s, i) => s + i.quantity, 0),
@@ -102,10 +119,10 @@ export function OrderStatusPanel({
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-stone-300 text-sm font-medium">
-                Tạm tính bàn ({totalDishes} món)
+                Tổng tiền bàn ({totalDishes} món)
               </p>
               <p className="text-3xl font-extrabold tracking-tight mt-1 text-amber-300">
-                {formatVND(tableTotal)}
+                {hasAnySnapshotTotal ? formatVND(tableTotal) : '—'}
               </p>
             </div>
             <button
@@ -143,17 +160,7 @@ export function OrderStatusPanel({
           {orders.map((order, idx) => {
             const roundNumber = orders.length - idx;
             const meta = ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.new;
-            const orderSubtotal =
-              typeof order.total_amount === 'number' && order.total_amount > 0
-                ? order.total_amount
-                : (order.order_items ?? []).reduce((sum, oi) => {
-                    if (typeof oi.line_total === 'number' && oi.line_total > 0) {
-                      return sum + oi.line_total;
-                    }
-                    const dish = oi.menu_item_id ? menuMap.get(oi.menu_item_id) : undefined;
-                    const base = dish?.price ?? 0;
-                    return sum + (base + calculateOptionDelta(oi.selected_options)) * oi.quantity;
-                  }, 0);
+            const orderSubtotal = getOrderSnapshotTotal(order);
 
             return (
               <article
@@ -225,10 +232,8 @@ export function OrderStatusPanel({
                 <div className="px-4 py-3 divide-y divide-shell-border/70">
                   {(order.order_items ?? []).map((oi, itemIdx) => {
                     const dish = oi.menu_item_id ? menuMap.get(oi.menu_item_id) : undefined;
-                    const unitPrice =
-                      typeof oi.unit_price === 'number' && oi.unit_price > 0
-                        ? oi.unit_price + (oi.options_price ?? 0)
-                        : (dish?.price ?? 0) + calculateOptionDelta(oi.selected_options);
+                    const dishName = oi.menu_items?.name ?? dish?.name ?? 'Món trong thực đơn';
+                    const lineTotal = getOrderItemSnapshotTotal(oi);
                     const opts = Array.isArray(oi.selected_options) ? oi.selected_options : [];
 
                     return (
@@ -236,24 +241,32 @@ export function OrderStatusPanel({
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={getDishImage({
-                            name: dish?.name ?? 'Ốc',
+                            name: dishName,
                             image_url: dish?.image_url ?? null,
                           })}
-                          alt={dish?.name ?? 'Món ăn'}
+                          alt={dishName}
                           className="w-12 h-12 rounded-xl object-cover shrink-0 bg-brand-50"
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
                             <p className="text-base font-bold text-shell-ink leading-snug">
                               <span className="text-brand-700 mr-1.5">{oi.quantity}x</span>
-                              {dish?.name ?? 'Món trong thực đơn'}
+                              {dishName}
                             </p>
-                            {dish && (
+                            {lineTotal != null && (
                               <span className="text-sm font-bold text-shell-ink shrink-0">
-                                {formatVND(unitPrice * oi.quantity)}
+                                {formatVND(lineTotal)}
                               </span>
                             )}
                           </div>
+                          {oi.unit_price != null && (
+                            <p className="text-xs text-shell-muted mt-0.5">
+                              Đơn giá: {formatVND(oi.unit_price)}
+                              {oi.options_price != null && oi.options_price !== 0
+                                ? ` (+${formatVND(oi.options_price)})`
+                                : ''}
+                            </p>
+                          )}
                           {opts.length > 0 && (
                             <p className="text-xs font-medium text-brand-800 mt-0.5">
                               {opts.map((o) => o.name).join(' • ')}
@@ -274,7 +287,7 @@ export function OrderStatusPanel({
                 <div className="px-4 py-3 bg-shell-bg/50 border-t border-shell-border flex items-center justify-between text-sm">
                   <span className="font-semibold text-shell-muted">Tổng đợt #{roundNumber}</span>
                   <span className="text-base font-extrabold text-brand-700">
-                    {formatVND(orderSubtotal)}
+                    {orderSubtotal != null ? formatVND(orderSubtotal) : '—'}
                   </span>
                 </div>
               </article>

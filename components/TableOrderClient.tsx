@@ -28,7 +28,7 @@ import {
   fetchTableInfo,
   isMockEnabled,
 } from '@/lib/api-client';
-import { calculateOptionDelta, formatTime } from '@/lib/format';
+import { formatTime } from '@/lib/format';
 import { createTableBrowserClient } from '@/lib/supabase/client';
 import type {
   CartItem,
@@ -179,26 +179,20 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
 
   // Realtime subscription + visibility-aware polling fallback
   useEffect(() => {
-    if (!table?.id) return;
+    if (!table) return;
 
     const supabase = !mockMode ? createTableBrowserClient(token) : null;
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
 
     if (supabase) {
+      const channelConfig = table.id
+        ? { event: '*' as const, schema: 'public', table: 'orders', filter: `table_id=eq.${table.id}` }
+        : { event: '*' as const, schema: 'public', table: 'orders' };
       channel = supabase
-        .channel(`orders-table-${table.id}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'orders',
-            filter: `table_id=eq.${table.id}`,
-          },
-          () => {
-            fetchOrders(true);
-          }
-        )
+        .channel(`orders-table-${table.id ?? table.table_number}`)
+        .on('postgres_changes', channelConfig, () => {
+          fetchOrders(true);
+        })
         .subscribe((status) => {
           setRealtimeConnected(status === 'SUBSCRIBED');
         });
@@ -217,7 +211,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
         supabase.removeChannel(channel);
       }
     };
-  }, [table?.id, token, mockMode, fetchOrders]);
+  }, [table, token, mockMode, fetchOrders]);
 
   const menuMap = useMemo(() => {
     const map = new Map<string, MenuItem>();
@@ -243,21 +237,18 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
     [cart]
   );
 
-  const estimatedTableTotal = useMemo(() => {
-    return orders
-      .filter((o) => o.status !== 'cancelled' && o.status !== 'paid')
-      .reduce((sum, order) => {
-        if (typeof order.total_amount === 'number' && order.total_amount > 0) {
-          return sum + order.total_amount;
-        }
-        const orderSum = (order.order_items ?? []).reduce((s, oi) => {
-          if (typeof oi.line_total === 'number' && oi.line_total > 0) return s + oi.line_total;
-          const dish = oi.menu_item_id ? menuMap.get(oi.menu_item_id) : undefined;
-          return s + ((dish?.price ?? 0) + calculateOptionDelta(oi.selected_options)) * oi.quantity;
-        }, 0);
-        return sum + orderSum;
-      }, 0);
-  }, [orders, menuMap]);
+  const serverTableTotal = useMemo<number | null>(() => {
+    const unpaid = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'paid');
+    let hasSnapshot = false;
+    let total = 0;
+    for (const order of unpaid) {
+      if (order.total_amount != null) {
+        hasSnapshot = true;
+        total += order.total_amount;
+      }
+    }
+    return hasSnapshot ? total : null;
+  }, [orders]);
 
   const filteredCategories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -357,14 +348,16 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
 
   const handleSendServiceRequest = async (payload: {
     type: TableRequestType;
+    note: string;
     label: string;
   }): Promise<string | null> => {
     try {
-      const created = await createTableRequest(token, payload.type);
+      const created = await createTableRequest(token, payload.type, payload.note);
       const reqItem: ServiceRequestItem = {
         id: created.id ?? crypto.randomUUID(),
         type: payload.type,
         label: payload.label,
+        note: created.note ?? payload.note,
         createdAt: created.created_at ?? new Date().toISOString(),
       };
       setRecentServiceRequests((prev) => [reqItem, ...prev].slice(0, 3));
@@ -402,7 +395,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
           <div className="w-16 h-16 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-4">
             <AlertTriangle className="w-8 h-8" />
           </div>
-          <h1 className="text-2xl font-extrabold text-shell-ink">Mã bàn không hợp lệ</h1>
+          <h1 className="text-2xl font-extrabold text-shell-ink">Mã QR không hợp lệ</h1>
           <p className="text-base text-shell-muted mt-2 leading-relaxed">
             {tableError || 'Mã QR bàn không hợp lệ hoặc đã hết hạn.'}
           </p>
@@ -435,9 +428,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
                 <span className="truncate">Ốc Đêm Sài Gòn</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight mt-0.5 truncate">
-                {table.table_number > 0
-                  ? `Bàn ${String(table.table_number).padStart(2, '0')}`
-                  : 'Bàn của bạn'}
+                Bàn {String(table.table_number).padStart(2, '0')}
               </h1>
             </div>
 
@@ -691,7 +682,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
       <ServiceActionsModal
         mode={serviceModal}
         tableNumber={table.table_number}
-        estimatedTotal={estimatedTableTotal}
+        serverTotal={serverTableTotal}
         onClose={() => setServiceModal(null)}
         onSend={handleSendServiceRequest}
       />

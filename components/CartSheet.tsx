@@ -138,7 +138,7 @@ export function CartSheet({
 
                   <div className="mt-2.5 flex items-center justify-between gap-2">
                     <span className="text-base font-extrabold text-brand-700">
-                      {formatVND(item.unitPrice * item.quantity)}
+                      Tạm tính: {formatVND(item.unitPrice * item.quantity)}
                     </span>
 
                     <div className="flex items-center bg-white border border-shell-border rounded-xl p-0.5">
@@ -175,7 +175,7 @@ export function CartSheet({
         {items.length > 0 && (
           <div className="border-t border-shell-border bg-white px-5 pt-4 pb-safe space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-base font-semibold text-shell-muted">Tạm tính đợt này</span>
+              <span className="text-base font-semibold text-shell-muted">Tạm tính (giá cuối tính theo máy chủ)</span>
               <span className="text-2xl font-extrabold text-brand-700">
                 {formatVND(totalPrice)}
               </span>

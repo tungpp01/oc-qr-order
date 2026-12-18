@@ -6,7 +6,7 @@ export type TableRequestType = 'call_staff' | 'request_payment';
 export type TableRequestStatus = 'open' | 'done';
 
 export interface TableInfo {
-  id: string;
+  id?: string;
   table_number: number;
   token?: string;
 }
@@ -15,6 +15,10 @@ export interface AdminTable {
   id: string;
   table_number: number;
   token: string;
+}
+
+export interface AdminTableWithQr extends AdminTable {
+  url: string;
 }
 
 export interface AdminCategory {
@@ -77,9 +81,9 @@ export interface OrderItemRecord {
   quantity: number;
   selected_options: SelectedOption[];
   note: string;
-  unit_price?: number;
-  options_price?: number;
-  line_total?: number;
+  unit_price?: number | null;
+  options_price?: number | null;
+  line_total?: number | null;
   menu_items?: { name: string } | null;
 }
 
@@ -87,7 +91,7 @@ export interface OrderRecord {
   id: string;
   table_id?: string;
   status: OrderStatus;
-  total_amount?: number;
+  total_amount?: number | null;
   created_at: string;
   updated_at: string;
   tables?: { table_number: number } | null;
@@ -98,6 +102,7 @@ export interface TableRequestRecord {
   id: string;
   table_id: string;
   type: TableRequestType;
+  note?: string;
   status: TableRequestStatus;
   created_at: string;
   completed_at?: string | null;
