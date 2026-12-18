@@ -93,7 +93,9 @@ run('Supabase integration', () => {
   it('rejects an unauthenticated status update and a skipped state transition', async () => {
     const { data } = await createOrder(firstTable.token);
     const { data: anonData, error: anonError } = await tableClient(firstTable.token, anonKey).from('orders').update({ status: 'preparing' }).eq('id', data.id).select();
-    expect(anonError).toBeNull(); expect(anonData).toEqual([]);
+    expect(anonError?.code === '42501' || (anonError === null && Array.isArray(anonData) && anonData.length === 0)).toBe(true);
+    const { data: currentOrder } = await service.from('orders').select('status').eq('id', data.id).single();
+    expect(currentOrder?.status).toBe('new');
     const { error: transitionError } = await service.from('orders').update({ status: 'served' }).eq('id', data.id);
     expect(transitionError?.message).toContain('invalid order status transition');
   });
