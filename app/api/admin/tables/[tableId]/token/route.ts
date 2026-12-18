@@ -1,0 +1,2 @@
+import { NextResponse } from 'next/server'; import { requireAdmin } from '../../../../../../lib/supabase/server';
+export async function POST(request: Request, { params }: { params: Promise<{ tableId: string }> }) { const s = await requireAdmin(request); if (!s) return NextResponse.json({ error: 'Admin authentication required' }, { status: 401 }); const { tableId } = await params; const { data, error } = await s.rpc('rotate_table_token', { target_table_id: tableId }); return error ? NextResponse.json({ error: error.message }, { status: 400 }) : NextResponse.json(data); }
