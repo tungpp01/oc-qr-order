@@ -110,7 +110,7 @@ export default function AdminReportsPage() {
           <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-stone-500">Tổng doanh thu (Paid)</span>
+                <span className="text-sm font-bold text-stone-500">Tổng doanh thu (Bill Paid)</span>
                 <div className="w-10 h-10 rounded-xl bg-herb-100 text-herb-700 flex items-center justify-center">
                   <DollarSign className="w-5 h-5" />
                 </div>
@@ -118,20 +118,30 @@ export default function AdminReportsPage() {
               <p className="text-3xl font-extrabold text-herb-700 mt-2">
                 {formatVND(report.total_revenue)}
               </p>
-              <p className="text-xs font-semibold text-stone-500 mt-1">Ngày {report.date}</p>
+              <p className="text-xs font-semibold text-stone-500 mt-1">
+                {report.paid_bill_count ?? 0} bill đã thu • Ngày {report.date}
+              </p>
             </div>
 
             <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-stone-500">Đơn đã thanh toán</span>
+                <span className="text-sm font-bold text-stone-500">Tiền mặt / Chuyển khoản</span>
                 <div className="w-10 h-10 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
               </div>
-              <p className="text-3xl font-extrabold text-stone-900 mt-2">
-                {report.paid_order_count}
+              <p className="text-lg font-extrabold text-stone-900 mt-2">
+                TM: {formatVND(report.cash_revenue ?? 0)}
+                <span className="text-xs font-semibold text-stone-500 ml-1">
+                  ({report.cash_bill_count ?? 0})
+                </span>
               </p>
-              <p className="text-xs font-semibold text-stone-500 mt-1">Đơn hoàn tất thanh toán</p>
+              <p className="text-lg font-extrabold text-brand-700 mt-0.5">
+                CK: {formatVND(report.transfer_revenue ?? 0)}
+                <span className="text-xs font-semibold text-stone-500 ml-1">
+                  ({report.transfer_bill_count ?? 0})
+                </span>
+              </p>
             </div>
 
             <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">

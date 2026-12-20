@@ -27,6 +27,7 @@ import {
   cancelGuestOrder,
   createGuestOrder,
   createTableRequest,
+  fetchCurrentGuestBill,
   fetchGuestBill,
   fetchGuestOrders,
   fetchMenu,
@@ -39,6 +40,7 @@ import { createTableBrowserClient } from '@/lib/supabase/client';
 import type {
   CartItem,
   CategoryWithItems,
+  CurrentGuestBillResponse,
   MenuItem,
   OrderRecord,
   SelectedOption,
@@ -73,6 +75,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
 
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [bill, setBill] = useState<TableBillRecord | null>(null);
+  const [finalizedBill, setFinalizedBill] = useState<CurrentGuestBillResponse | null>(null);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [loadingBill, setLoadingBill] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
@@ -149,8 +152,12 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
     async (silent = false) => {
       if (!silent) setLoadingBill(true);
       try {
-        const data = await fetchGuestBill(token);
+        const [data, current] = await Promise.all([
+          fetchGuestBill(token),
+          fetchCurrentGuestBill(token).catch(() => null),
+        ]);
         setBill(data);
+        setFinalizedBill(current);
       } catch (err) {
         if (err instanceof ApiClientError && err.status === 401) {
           setTableError(err.message);
@@ -240,6 +247,9 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
         .on('postgres_changes', { event: '*', schema: 'public', table: 'table_sessions' }, () => {
           refreshTableStatus();
           fetchOrders(true);
+          fetchBillData(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bills' }, () => {
           fetchBillData(true);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => {
@@ -813,6 +823,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
         <main className="max-w-lg mx-auto px-4 pt-4">
           <BillPanel
             bill={bill}
+            finalizedBill={finalizedBill}
             loading={loadingBill}
             onRefresh={() => fetchBillData(false)}
             onBackToMenu={() => setActiveTab('menu')}

@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { BarChart3, ChefHat, Flame, LayoutDashboard, LogOut, QrCode, ShieldAlert, UtensilsCrossed } from 'lucide-react';
+import { BarChart3, ChefHat, Flame, LayoutDashboard, LogOut, QrCode, Settings, ShieldAlert, UtensilsCrossed } from 'lucide-react';
 import { getAdminSession, signOutAdmin, type AdminAuthSession } from '@/lib/admin-auth';
 import { SHOP_NAME } from '@/lib/shop-config';
 
@@ -24,10 +24,11 @@ export function useAdminAuth(): AdminContextValue {
 
 const NAV_ITEMS = [
   { href: '/admin', label: 'Tổng quan', icon: LayoutDashboard, exact: true },
-  { href: '/admin/kitchen', label: 'Màn hình Bếp', icon: ChefHat, exact: false },
+  { href: '/admin/kitchen', label: 'Bếp', icon: ChefHat, exact: false },
   { href: '/admin/menu', label: 'Thực đơn', icon: UtensilsCrossed, exact: false },
-  { href: '/admin/tables', label: 'Bàn & Mã QR', icon: QrCode, exact: false },
+  { href: '/admin/tables', label: 'Bàn & QR', icon: QrCode, exact: false },
   { href: '/admin/reports', label: 'Báo cáo', icon: BarChart3, exact: false },
+  { href: '/admin/settings', label: 'Cài đặt', icon: Settings, exact: false },
 ];
 
 export function AdminGuard({ children }: { children: ReactNode }) {

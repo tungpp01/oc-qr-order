@@ -6,12 +6,16 @@ import type {
   AdminCategory,
   AdminTable,
   AdminTableWithQr,
+  BillPrintData,
+  BillRecord,
   CategoryWithItems,
+  CurrentGuestBillResponse,
   DailyReport,
   ItemOption,
   MenuItem,
   OrderRecord,
   OrderStatus,
+  PaidMethod,
   ShopSettings,
   TableBillRecord,
   TableInfo,
@@ -190,6 +194,130 @@ export async function fetchGuestBill(token: string): Promise<TableBillRecord> {
     cache: 'no-store',
   });
   return parseJsonOrThrow<TableBillRecord>(res);
+}
+
+export async function fetchCurrentGuestBill(token: string): Promise<CurrentGuestBillResponse> {
+  if (isMockEnabled()) {
+    return { table_number: 1, bill: null, vietqr: null };
+  }
+  const res = await fetch('/api/bills/current', {
+    headers: { 'x-table-token': token },
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<CurrentGuestBillResponse>(res);
+}
+
+export async function fetchAdminSettings(accessToken: string): Promise<ShopSettings> {
+  if (isMockEnabled()) {
+    return {
+      ordering_enabled: true,
+      service_fee_percent: 0,
+      bank_bin: '',
+      bank_name: '',
+      bank_account_number: '',
+      bank_account_name: '',
+      transfer_prefix: 'SANGOC',
+    };
+  }
+  const res = await fetch('/api/admin/settings', {
+    headers: adminHeaders(accessToken),
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<ShopSettings>(res);
+}
+
+export async function updateAdminSettingsFull(
+  accessToken: string,
+  payload: Partial<{
+    ordering_enabled: boolean;
+    service_fee_percent: number;
+    bank_bin: string;
+    bank_name: string;
+    bank_account_number: string;
+    bank_account_name: string;
+    transfer_prefix: string;
+  }>
+): Promise<ShopSettings> {
+  if (isMockEnabled()) {
+    return { ordering_enabled: true, ...payload };
+  }
+  const res = await fetch('/api/admin/settings', {
+    method: 'PATCH',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<ShopSettings>(res);
+}
+
+export async function finalizeAdminSessionBill(
+  accessToken: string,
+  sessionId: string,
+  payload: {
+    discount_amount?: number;
+    discount_reason?: string;
+    force?: boolean;
+    force_reason?: string;
+  }
+): Promise<BillRecord> {
+  const res = await fetch(`/api/admin/sessions/${encodeURIComponent(sessionId)}/bill`, {
+    method: 'POST',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<BillRecord>(res);
+}
+
+export async function fetchAdminBills(
+  accessToken: string,
+  params?: { status?: string; sessionId?: string }
+): Promise<BillRecord[]> {
+  if (isMockEnabled()) return [];
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.sessionId) qs.set('session_id', params.sessionId);
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await fetch(`/api/admin/bills${query}`, {
+    headers: adminHeaders(accessToken),
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<BillRecord[]>(res);
+}
+
+export async function payAdminBill(
+  accessToken: string,
+  billId: string,
+  method: PaidMethod
+): Promise<BillRecord> {
+  const res = await fetch(`/api/admin/bills/${encodeURIComponent(billId)}/pay`, {
+    method: 'POST',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify({ method }),
+  });
+  return parseJsonOrThrow<BillRecord>(res);
+}
+
+export async function voidAdminBill(
+  accessToken: string,
+  billId: string,
+  reason: string
+): Promise<BillRecord> {
+  const res = await fetch(`/api/admin/bills/${encodeURIComponent(billId)}/void`, {
+    method: 'POST',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify({ reason }),
+  });
+  return parseJsonOrThrow<BillRecord>(res);
+}
+
+export async function fetchAdminBillPrintData(
+  accessToken: string,
+  billId: string
+): Promise<BillPrintData> {
+  const res = await fetch(`/api/admin/bills/${encodeURIComponent(billId)}/print-data`, {
+    headers: adminHeaders(accessToken),
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<BillPrintData>(res);
 }
 
 export async function createTableRequest(

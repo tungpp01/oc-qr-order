@@ -12,11 +12,13 @@ import {
   ExternalLink,
   Plus,
   Printer,
+  Receipt,
   RefreshCw,
   RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
+import { AdminBillModal } from '@/components/AdminBillModal';
 import { useAdminAuth } from '@/components/AdminGuard';
 import {
   ApiClientError,
@@ -45,6 +47,7 @@ export default function AdminTablesPage() {
     table: AdminTableWithQr;
     reason: string;
   } | null>(null);
+  const [billModalTable, setBillModalTable] = useState<AdminTableWithQr | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -438,15 +441,32 @@ export default function AdminTablesPage() {
                 {/* Open / Close Session primary button */}
                 <div className="px-4 pt-3.5">
                   {isOpen ? (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleCloseTable(table)}
-                      className="w-full h-11 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-extrabold text-sm inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
-                    >
-                      <DoorClosed className="w-4 h-4" />
-                      <span>Đóng bàn</span>
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setBillModalTable(table)}
+                        className={`h-11 rounded-xl font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50 ${
+                          table.open_bill_id
+                            ? 'bg-brand-600 hover:bg-brand-700 text-white shadow-sm'
+                            : 'bg-stone-900 hover:bg-stone-800 text-white shadow-sm'
+                        }`}
+                      >
+                        <Receipt className="w-4 h-4" />
+                        <span>
+                          {table.open_bill_code ? `Bill #${table.open_bill_code}` : 'Chốt bill'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleCloseTable(table)}
+                        className="h-11 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                      >
+                        <DoorClosed className="w-4 h-4" />
+                        <span>Đóng bàn</span>
+                      </button>
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -513,6 +533,16 @@ export default function AdminTablesPage() {
           })}
         </div>
       )}
+
+      <AdminBillModal
+        accessToken={session.accessToken}
+        table={billModalTable}
+        onClose={() => setBillModalTable(null)}
+        onChanged={(msg) => {
+          notify(msg);
+          loadTables();
+        }}
+      />
 
       {/* Force close modal when table still has open orders */}
       {forceCloseModal && (

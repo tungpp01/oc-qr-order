@@ -102,3 +102,16 @@
 - **Đổi thương hiệu & Hủy món theo cân**:
   - Đã gỡ toàn bộ UI/logic món bán theo cân, khôi phục bán theo món với giá cố định.
   - Đổi tên thương hiệu toàn hệ thống sang **"Sáng Ốc"** (`app/layout.tsx`, `lib/shop-config.ts`, `app/page.tsx`, `/b/[token]`, `/admin/login`, `/admin/tables` in QR A4, `README.md`, `FRONTEND_NOTES.md`).
+
+## 8. Kết quả kiểm thử Vòng 5 (Bill thanh toán, VietQR EMVCo/NAPAS 247, In khổ 80mm, Cài đặt ngân hàng)
+- **Kiểm tra tĩnh & Build**:
+  - `npx tsc --noEmit`: **0 lỗi**.
+  - `npm test`: **35/35 unit test passed** (gồm 9 test VietQR CRC16/NAPAS 247 & Bills) + **12/12 integration + RLS test trên Supabase thật passed**.
+  - `npm run build`: **thành công** (28 route/page, gồm `/admin/settings` và `/admin/bills/[id]/print`).
+- **Kiểm thử luồng đầu cuối trên Supabase dev thật (`NEXT_PUBLIC_USE_MOCK=false`, `http://localhost:3010`)**:
+  1. **Đăng nhập `ADMIN` & Cài đặt ngân hàng (`/admin/settings`)**: ĐẠT — đăng nhập bằng `ADMIN` thành công, lưu Vietcombank (`970436`), STK, tên chủ TK, tiền tố `SANGOC`, phí dịch vụ `5%` qua `PATCH /api/admin/settings`.
+  2. **Trạng thái chưa chốt bill (`/b/[token]`)**: ĐẠT — hiển thị đủ 4 nhóm menu (`Ốc`, `Món nướng`, `Món lẩu`, `Khác`), đặt 2× `Ốc hương xào bơ tỏi` (`240.000đ`), tab Hóa đơn hiện `"Nhân viên sẽ mang hóa đơn đến bàn"` khi chưa chốt bill.
+  3. **Chốt bill kèm giảm giá & phí dịch vụ (`/admin/tables`)**: ĐẠT — nhập giảm giá `20.000đ` (`Khách quen`), xem trước khớp chính xác (`Tạm tính 240.000đ`, `Giảm giá -20.000đ`, `Phí dịch vụ 5% +11.000đ`, `TỔNG 231.000đ`), tạo `Bill #0001` kèm VietQR preview và 3 nút thao tác (`In bill 80mm`, `Đã TT Tiền mặt / Chuyển khoản`, `Hủy bill`).
+  4. **Hóa đơn & VietQR phía khách (`/b/[token]/bill`)**: ĐẠT — hiển thị đầy đủ món, giảm giá, phí dịch vụ, `TỔNG CỘNG 231.000đ`, ảnh mã VietQR lớn, tên ngân hàng, số tài khoản + nút `"Sao chép"`, nội dung CK `SANGOC B01 0001`.
+  5. **Trang in nhiệt khổ 80mm (`/admin/bills/[id]/print`) & Thanh toán**: ĐẠT — CSS `@page { size: 80mm auto; margin: 0; }`, hiển thị đầu trang `"Sáng Ốc"`, bàn, mã bill, bảng món, tạm tính/giảm giá/phí dịch vụ/TỔNG, QR rộng `50mm`, `"Quét mã để chuyển khoản"`, lời cảm ơn, nút `"In bill (80mm)"`; bấm `"Đã TT (Chuyển khoản)"` chuyển trạng thái bill + order sang `paid` và tự đóng phiên bàn.
+  6. **Báo cáo ngày tách Tiền mặt / Chuyển khoản (`/admin/reports`)**: ĐẠT — hiển thị `Tổng doanh thu (Bill Paid): 231.000đ` và `TM: 0đ (0)` / `CK: 231.000đ (1)`; đã xóa sạch thông tin ngân hàng thử nghiệm sau khi kiểm thử.

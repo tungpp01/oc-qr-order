@@ -26,6 +26,9 @@ export interface AdminTableWithQr extends AdminTable {
   is_open?: boolean;
   session_id?: string | null;
   opened_at?: string | null;
+  open_bill_id?: string | null;
+  open_bill_code?: string | null;
+  open_bill_total?: number | null;
 }
 
 export interface AdminCategory {
@@ -118,13 +121,103 @@ export interface TableBillRecord {
 
 export interface ShopSettings {
   ordering_enabled: boolean;
+  service_fee_percent?: number;
+  bank_bin?: string;
+  bank_name?: string;
+  bank_account_number?: string;
+  bank_account_name?: string;
+  transfer_prefix?: string;
   updated_at?: string | null;
+}
+
+export type BillStatus = 'open' | 'paid' | 'void';
+export type PaidMethod = 'cash' | 'transfer';
+
+export interface BillItemSnapshot {
+  order_item_id?: string;
+  menu_item_id?: string;
+  name: string;
+  quantity: number;
+  selected_options?: SelectedOption[];
+  note?: string;
+  unit_price: number;
+  options_price: number;
+  line_total: number;
+}
+
+export interface VietQrInfo {
+  payload: string;
+  bank_bin: string;
+  bank_name: string;
+  bank_account_number: string;
+  bank_account_name: string;
+  amount: number;
+  transfer_content: string;
+}
+
+export interface BillRecord {
+  id: string;
+  session_id: string;
+  table_id: string;
+  table_number?: number;
+  bill_date: string;
+  bill_seq?: number;
+  bill_code: string;
+  items_snapshot: BillItemSnapshot[];
+  subtotal: number;
+  discount_amount: number;
+  discount_reason: string;
+  service_fee_percent: number;
+  service_fee_amount: number;
+  total: number;
+  status: BillStatus;
+  paid_method: PaidMethod | null;
+  void_reason?: string;
+  force_reason?: string;
+  created_at: string;
+  paid_at?: string | null;
+  voided_at?: string | null;
+  tables?: { table_number: number } | null;
+  vietqr?: VietQrInfo | null;
+}
+
+export interface CurrentGuestBillResponse {
+  table_number: number;
+  bill: BillRecord | null;
+  vietqr: VietQrInfo | null;
+}
+
+export interface BillPrintData {
+  shop_name: string;
+  bill_id: string;
+  session_id: string;
+  table_number: number;
+  bill_code: string;
+  bill_date: string;
+  status: BillStatus;
+  paid_method: PaidMethod | null;
+  void_reason: string;
+  created_at: string;
+  paid_at: string | null;
+  items: BillItemSnapshot[];
+  subtotal: number;
+  discount_amount: number;
+  discount_reason: string;
+  service_fee_percent: number;
+  service_fee_amount: number;
+  total: number;
+  vietqr: VietQrInfo | null;
 }
 
 export interface DailyReport {
   date: string;
   timezone: string;
   total_revenue: number;
+  cash_revenue?: number;
+  transfer_revenue?: number;
+  paid_bill_count?: number;
+  cash_bill_count?: number;
+  transfer_bill_count?: number;
   paid_order_count: number;
   total_order_count: number;
   cancelled_order_count: number;
@@ -138,6 +231,7 @@ export interface DailyReport {
     hour: number;
     revenue: number;
     order_count: number;
+    bill_count?: number;
   }>;
 }
 
