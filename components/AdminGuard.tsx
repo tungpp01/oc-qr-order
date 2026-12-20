@@ -3,8 +3,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChefHat, Flame, LogOut, QrCode, ShieldAlert, UtensilsCrossed } from 'lucide-react';
+import { ChefHat, Flame, LayoutDashboard, LogOut, QrCode, ShieldAlert, UtensilsCrossed } from 'lucide-react';
 import { getAdminSession, signOutAdmin, type AdminAuthSession } from '@/lib/admin-auth';
+import { SHOP_NAME } from '@/lib/shop-config';
 
 interface AdminContextValue {
   session: AdminAuthSession;
@@ -22,9 +23,10 @@ export function useAdminAuth(): AdminContextValue {
 }
 
 const NAV_ITEMS = [
-  { href: '/admin/kitchen', label: 'Màn hình Bếp', icon: ChefHat },
-  { href: '/admin/menu', label: 'Thực đơn', icon: UtensilsCrossed },
-  { href: '/admin/tables', label: 'Bàn & Mã QR', icon: QrCode },
+  { href: '/admin', label: 'Tổng quan', icon: LayoutDashboard, exact: true },
+  { href: '/admin/kitchen', label: 'Màn hình Bếp', icon: ChefHat, exact: false },
+  { href: '/admin/menu', label: 'Thực đơn', icon: UtensilsCrossed, exact: false },
+  { href: '/admin/tables', label: 'Bàn & Mã QR', icon: QrCode, exact: false },
 ];
 
 export function AdminGuard({ children }: { children: ReactNode }) {
@@ -90,21 +92,23 @@ export function AdminGuard({ children }: { children: ReactNode }) {
         <header className="print:hidden sticky top-0 z-30 bg-stone-950 text-white border-b border-stone-800 shadow-md">
           <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
             <div className="flex items-center gap-6 min-w-0">
-              <Link href="/admin/kitchen" className="flex items-center gap-2.5 shrink-0">
+              <Link href="/admin" className="flex items-center gap-2.5 shrink-0">
                 <div className="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center shadow">
                   <Flame className="w-5 h-5 text-amber-200" />
                 </div>
                 <div className="hidden sm:block">
-                  <p className="text-base font-extrabold leading-tight">Ốc Đêm Sài Gòn</p>
+                  <p className="text-base font-extrabold leading-tight">{SHOP_NAME}</p>
                   <p className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">
-                    Quản trị & Bếp KDS
+                    Quản trị tổng & Bếp
                   </p>
                 </div>
               </Link>
 
               <nav className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-                  const active = pathname === href || pathname?.startsWith(`${href}/`);
+                {NAV_ITEMS.map(({ href, label, icon: Icon, exact }) => {
+                  const active = exact
+                    ? pathname === href
+                    : pathname === href || pathname?.startsWith(`${href}/`);
                   return (
                     <Link
                       key={href}

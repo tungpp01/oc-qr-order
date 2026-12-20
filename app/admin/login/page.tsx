@@ -10,7 +10,7 @@ import { isMockEnabled } from '@/lib/api-client';
 function AdminLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get('next') || '/admin/kitchen';
+  const nextPath = searchParams.get('next') || '/admin';
   const mockMode = isMockEnabled();
 
   const [email, setEmail] = useState(mockMode ? 'admin@ocdem.vn' : '');
@@ -28,7 +28,7 @@ function AdminLoginForm() {
         setError(result.error || 'Đăng nhập thất bại.');
         return;
       }
-      router.replace(nextPath.startsWith('/admin') ? nextPath : '/admin/kitchen');
+      router.replace(nextPath.startsWith('/admin') ? nextPath : '/admin');
     } finally {
       setLoading(false);
     }
