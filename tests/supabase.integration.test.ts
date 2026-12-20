@@ -1,10 +1,35 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+const normalizeUrl = (u?: string) => (u ?? '').trim().replace(/\/+$/, '').toLowerCase();
+
 const url = process.env.SUPABASE_TEST_URL;
 const anonKey = process.env.SUPABASE_TEST_ANON_KEY;
 const serviceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
-const enabled = Boolean(url && anonKey && serviceKey);
+const allowIntegration = process.env.SUPABASE_TEST_ALLOW === 'true';
+
+const isProductionRuntime =
+  process.env.NODE_ENV === 'production' ||
+  process.env.VERCEL_ENV === 'production' ||
+  process.env.NEXT_PUBLIC_APP_ENV === 'production';
+
+if (allowIntegration && url) {
+  const testNorm = normalizeUrl(url);
+  const prodNorm = normalizeUrl(process.env.SUPABASE_PROD_URL);
+  const publicNorm = normalizeUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
+
+  if (isProductionRuntime) {
+    throw new Error('Refusing to run Supabase integration tests in a production environment.');
+  }
+  if (prodNorm && testNorm === prodNorm) {
+    throw new Error('Refusing to run integration tests: SUPABASE_TEST_URL matches SUPABASE_PROD_URL.');
+  }
+  if (publicNorm && testNorm === publicNorm && process.env.VERCEL_ENV === 'production') {
+    throw new Error('Refusing to run integration tests against production NEXT_PUBLIC_SUPABASE_URL.');
+  }
+}
+
+const enabled = Boolean(allowIntegration && url && anonKey && serviceKey);
 const run = enabled ? describe : describe.skip;
 
 type Table = { id: string; token: string };

@@ -11,8 +11,9 @@ Full-stack QR ordering web app for seafood restaurants: mobile-first guest order
    4. `supabase/migrations/20261218000002_table_lookup_and_request_note.sql` — `note` column (`<= 100` chars) on `table_requests`
    5. `supabase/migrations/20261218000003_grant_service_role.sql` — table & sequence grants for `service_role`
    6. `supabase/migrations/20261218000004_admin_reads_order_items.sql` — RLS policy allowing admins to read `order_items` for KDS/dashboard
-2. Seed sample data (15 tables, 5 categories, 15 menu items, 6 item options):
-   - `supabase/seed.sql`
+2. Seed data:
+   - **Development**: `supabase/seed-dev.sql` (sample tables, 4 categories, sample dishes, 1 sample session/order — no admin account or password)
+   - **Production**: `supabase/seed-prod.sql` (15 tables with random UUID tokens, 4 categories, real menu items — no sample orders or credentials). See [docs/PRODUCTION.md](./docs/PRODUCTION.md) for the full production deployment checklist.
 3. Copy `.env.example` to `.env.local`, fill in the environment variables below, then install dependencies and run tests:
 
 ```bash
@@ -78,10 +79,11 @@ where email = 'admin@example.com';
   ```bash
   npm test
   ```
-- **Supabase integration tests (`tests/supabase.integration.test.ts`, 9 cases)**:
-  Runs only when all three test variables are provided:
+- **Supabase integration tests (`tests/supabase.integration.test.ts`, 12 cases)**:
+  Runs only when `SUPABASE_TEST_ALLOW=true` and all three dev test variables are provided (refuses to run in production or against `SUPABASE_PROD_URL`):
   ```powershell
-  $env:SUPABASE_TEST_URL = 'https://your-project.supabase.co'
+  $env:SUPABASE_TEST_ALLOW = 'true'
+  $env:SUPABASE_TEST_URL = 'https://your-dev-project.supabase.co'
   $env:SUPABASE_TEST_ANON_KEY = '...'
   $env:SUPABASE_TEST_SERVICE_ROLE_KEY = '...'
   npm test

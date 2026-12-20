@@ -13,8 +13,8 @@ function AdminLoginForm() {
   const nextPath = searchParams.get('next') || '/admin';
   const mockMode = isMockEnabled();
 
-  const [email, setEmail] = useState(mockMode ? 'ADMIN' : '');
-  const [password, setPassword] = useState(mockMode ? 'admin1234' : '');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
