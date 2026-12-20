@@ -6,6 +6,8 @@ import QRCode from 'qrcode';
 import {
   AlertCircle,
   CheckCircle2,
+  DoorClosed,
+  DoorOpen,
   Download,
   ExternalLink,
   Plus,
@@ -13,14 +15,20 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useAdminAuth } from '@/components/AdminGuard';
 import {
+  ApiClientError,
+  closeAdminTableSession,
   createAdminTable,
   deleteAdminTable,
   fetchAdminTablesQr,
+  openAdminTableSession,
   rotateAdminTableToken,
 } from '@/lib/api-client';
+import { formatTime } from '@/lib/format';
+import { SHOP_NAME } from '@/lib/shop-config';
 import type { AdminTableWithQr } from '@/lib/types';
 
 export default function AdminTablesPage() {
@@ -33,6 +41,10 @@ export default function AdminTablesPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [forceCloseModal, setForceCloseModal] = useState<{
+    table: AdminTableWithQr;
+    reason: string;
+  } | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -63,7 +75,6 @@ export default function AdminTablesPage() {
     loadTables();
   }, [loadTables]);
 
-  // Generate QR data URLs strictly from server-provided `table.url`
   useEffect(() => {
     if (tables.length === 0) {
       setQrMap({});
@@ -110,6 +121,62 @@ export default function AdminTablesPage() {
       cancelled = true;
     };
   }, [tables]);
+
+  const handleOpenTable = async (table: AdminTableWithQr) => {
+    setBusyId(`sess-${table.id}`);
+    setError(null);
+    try {
+      await openAdminTableSession(session.accessToken, table.id);
+      notify(`Đã mở Bàn ${String(table.table_number).padStart(2, '0')}`);
+      await loadTables();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể mở bàn.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCloseTable = async (table: AdminTableWithQr) => {
+    setBusyId(`sess-${table.id}`);
+    setError(null);
+    try {
+      await closeAdminTableSession(session.accessToken, table.id);
+      notify(`Đã đóng Bàn ${String(table.table_number).padStart(2, '0')}`);
+      await loadTables();
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 409) {
+        setForceCloseModal({ table, reason: '' });
+      } else {
+        setError(err instanceof Error ? err.message : 'Không thể đóng bàn.');
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmForceClose = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!forceCloseModal) return;
+    const trimmed = forceCloseModal.reason.trim();
+    if (!trimmed) return;
+    setBusyId(`sess-${forceCloseModal.table.id}`);
+    setError(null);
+    try {
+      await closeAdminTableSession(session.accessToken, forceCloseModal.table.id, {
+        force: true,
+        reason: trimmed,
+      });
+      notify(
+        `Đã ép đóng Bàn ${String(forceCloseModal.table.table_number).padStart(2, '0')}`
+      );
+      setForceCloseModal(null);
+      await loadTables();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể ép đóng bàn.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleAddTable = async (e: FormEvent) => {
     e.preventDefault();
@@ -214,7 +281,7 @@ export default function AdminTablesPage() {
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 34px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('ỐC ĐÊM SÀI GÒN', canvas.width / 2, 62);
+      ctx.fillText(SHOP_NAME.toUpperCase(), canvas.width / 2, 62);
       ctx.font = '600 22px sans-serif';
       ctx.fillText('QUÉT MÃ QR ĐỂ GỌI MÓN TẠI BÀN', canvas.width / 2, 102);
 
@@ -242,15 +309,16 @@ export default function AdminTablesPage() {
     }
   };
 
+  const openCount = tables.filter((t) => t.is_open).length;
+
   return (
     <main className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6 print:max-w-none print:p-0">
-      {/* Screen-only controls */}
       <div className="print:hidden space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-extrabold text-stone-900">Quản lý Bàn & Mã QR</h1>
+            <h1 className="text-2xl font-extrabold text-stone-900">Quản lý Bàn, Phiên bàn & Mã QR</h1>
             <p className="text-sm text-stone-500 mt-0.5">
-              Tổng cộng {tables.length} bàn • URL mã QR lấy trực tiếp từ cấu hình <code className="font-mono text-xs bg-stone-200 px-1.5 py-0.5 rounded">BASE_URL</code> của máy chủ
+              {openCount}/{tables.length} bàn đang mở • Khách chỉ gửi được order khi bàn đang mở
             </p>
           </div>
 
@@ -275,12 +343,11 @@ export default function AdminTablesPage() {
           </div>
         </div>
 
-        {/* Add table bar */}
         <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-wrap items-end justify-between gap-4">
           <div className="text-sm text-stone-600">
-            <p className="font-bold text-stone-800">Thêm bàn mới hoặc xoay token bảo mật</p>
+            <p className="font-bold text-stone-800">Mở/Đóng phiên bàn & Xoay token bảo mật</p>
             <p className="text-xs text-stone-500 mt-0.5">
-              Khi xoay token, mã QR cũ sẽ lập tức không còn hợp lệ.
+              Đóng bàn khi khách về sẽ tự chặn đặt món từ xa mà không cần in lại mã QR.
             </p>
           </div>
 
@@ -318,7 +385,6 @@ export default function AdminTablesPage() {
         )}
       </div>
 
-      {/* Screen Grid of Tables */}
       {loading ? (
         <div className="print:hidden bg-white rounded-2xl border border-stone-200 p-10 text-center text-stone-500 font-semibold">
           Đang tải danh sách bàn...
@@ -332,27 +398,70 @@ export default function AdminTablesPage() {
           {tables.map((table) => {
             const qrSrc = qrMap[table.id];
             const qrErr = qrErrorMap[table.id];
-            const isBusy = busyId === table.id || busyId === `dl-${table.id}`;
+            const isBusy =
+              busyId === table.id ||
+              busyId === `dl-${table.id}` ||
+              busyId === `sess-${table.id}`;
             const tableLabel = `Bàn ${String(table.table_number).padStart(2, '0')}`;
+            const isOpen = Boolean(table.is_open);
+
             return (
               <article
                 key={table.id}
-                className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden flex flex-col"
+                className={`bg-white rounded-2xl border-2 shadow-sm overflow-hidden flex flex-col ${
+                  isOpen ? 'border-herb-600' : 'border-stone-200'
+                }`}
               >
-                <div className="px-4 py-3 bg-stone-900 text-white flex items-center justify-between">
-                  <h2 className="text-xl font-extrabold">{tableLabel}</h2>
+                <div
+                  className={`px-4 py-3 flex items-center justify-between ${
+                    isOpen ? 'bg-herb-700 text-white' : 'bg-stone-900 text-white'
+                  }`}
+                >
+                  <div>
+                    <h2 className="text-xl font-extrabold leading-tight">{tableLabel}</h2>
+                    <p className="text-[11px] font-bold opacity-90">
+                      {isOpen
+                        ? `Đang mở${table.opened_at ? ` • ${formatTime(table.opened_at)}` : ''}`
+                        : 'Đang đóng'}
+                    </p>
+                  </div>
                   <Link
                     href={`/b/${table.token}`}
                     target="_blank"
-                    className="text-xs font-bold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1"
+                    className="text-xs font-bold text-amber-200 hover:text-white inline-flex items-center gap-1"
                   >
                     <span>Mở thử</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
                 </div>
 
+                {/* Open / Close Session primary button */}
+                <div className="px-4 pt-3.5">
+                  {isOpen ? (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleCloseTable(table)}
+                      className="w-full h-11 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-extrabold text-sm inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
+                    >
+                      <DoorClosed className="w-4 h-4" />
+                      <span>Đóng bàn</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleOpenTable(table)}
+                      className="w-full h-11 rounded-xl bg-herb-700 hover:bg-herb-600 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-sm transition disabled:opacity-50"
+                    >
+                      <DoorOpen className="w-4 h-4" />
+                      <span>Mở bàn</span>
+                    </button>
+                  )}
+                </div>
+
                 <div className="p-4 flex flex-col items-center">
-                  <div className="w-44 h-44 rounded-xl border border-stone-200 bg-white p-2 flex items-center justify-center text-center">
+                  <div className="w-40 h-40 rounded-xl border border-stone-200 bg-white p-2 flex items-center justify-center text-center">
                     {qrErr ? (
                       <div className="text-xs font-semibold text-red-700 px-2">
                         <AlertCircle className="w-5 h-5 mx-auto mb-1 text-red-600" />
@@ -365,7 +474,7 @@ export default function AdminTablesPage() {
                       <span className="text-xs text-stone-400">Đang tạo QR...</span>
                     )}
                   </div>
-                  <p className="mt-2.5 text-[11px] font-mono text-stone-500 break-all text-center line-clamp-2">
+                  <p className="mt-2 text-[11px] font-mono text-stone-500 break-all text-center line-clamp-1">
                     {table.url}
                   </p>
                 </div>
@@ -405,7 +514,64 @@ export default function AdminTablesPage() {
         </div>
       )}
 
-      {/* Dedicated A4 Print Grid (visible ONLY when printing) */}
+      {/* Force close modal when table still has open orders */}
+      {forceCloseModal && (
+        <div
+          className="print:hidden fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4"
+          onClick={() => setForceCloseModal(null)}
+        >
+          <form
+            onSubmit={handleConfirmForceClose}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-3xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-extrabold text-stone-900">
+                Ép đóng Bàn {String(forceCloseModal.table.table_number).padStart(2, '0')}?
+              </h2>
+              <button
+                type="button"
+                onClick={() => setForceCloseModal(null)}
+                className="w-9 h-9 rounded-full bg-stone-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-stone-600">
+              Bàn này vẫn còn đơn chưa thanh toán hoặc chưa hủy. Nếu muốn ép đóng bàn, vui lòng nhập lý do bắt buộc:
+            </p>
+            <input
+              type="text"
+              required
+              maxLength={200}
+              value={forceCloseModal.reason}
+              onChange={(e) =>
+                setForceCloseModal((prev) => (prev ? { ...prev, reason: e.target.value } : null))
+              }
+              placeholder="Ví dụ: Khách chuyển sang bàn khác / đã thu tiền mặt"
+              className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-sm"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setForceCloseModal(null)}
+                className="h-11 px-4 rounded-xl bg-stone-100 font-bold text-sm"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={!forceCloseModal.reason.trim() || busyId != null}
+                className="h-11 px-5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm disabled:opacity-50"
+              >
+                Xác nhận ép đóng
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Dedicated A4 Print Grid */}
       <section className="hidden print:block">
         <div className="grid grid-cols-3 gap-4">
           {tables.map((table) => {
@@ -419,7 +585,7 @@ export default function AdminTablesPage() {
                 className="border-2 border-stone-900 rounded-2xl p-3 flex flex-col items-center text-center bg-white"
               >
                 <p className="text-xs font-extrabold tracking-wider text-brand-700 uppercase">
-                  Ốc Đêm Sài Gòn
+                  {SHOP_NAME}
                 </p>
                 <p className="text-2xl font-black text-stone-950 mt-0.5">{label}</p>
                 <div className="my-2 w-40 h-40 flex items-center justify-center">

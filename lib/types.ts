@@ -9,6 +9,10 @@ export interface TableInfo {
   id?: string;
   table_number: number;
   token?: string;
+  is_open?: boolean;
+  session_id?: string | null;
+  opened_at?: string | null;
+  ordering_enabled?: boolean;
 }
 
 export interface AdminTable {
@@ -19,6 +23,9 @@ export interface AdminTable {
 
 export interface AdminTableWithQr extends AdminTable {
   url: string;
+  is_open?: boolean;
+  session_id?: string | null;
+  opened_at?: string | null;
 }
 
 export interface AdminCategory {
@@ -89,13 +96,49 @@ export interface OrderItemRecord {
 
 export interface OrderRecord {
   id: string;
+  session_id?: string | null;
   table_id?: string;
   status: OrderStatus;
+  cancel_reason?: string;
   total_amount?: number | null;
   created_at: string;
   updated_at: string;
   tables?: { table_number: number } | null;
   order_items: OrderItemRecord[];
+}
+
+export interface TableBillRecord {
+  table_number: number;
+  is_open: boolean;
+  session_id: string | null;
+  opened_at: string | null;
+  orders: OrderRecord[];
+  grand_total: number;
+}
+
+export interface ShopSettings {
+  ordering_enabled: boolean;
+  updated_at?: string | null;
+}
+
+export interface DailyReport {
+  date: string;
+  timezone: string;
+  total_revenue: number;
+  paid_order_count: number;
+  total_order_count: number;
+  cancelled_order_count: number;
+  top_items: Array<{
+    menu_item_id: string;
+    name: string;
+    quantity: number;
+    revenue: number;
+  }>;
+  hourly_revenue: Array<{
+    hour: number;
+    revenue: number;
+    order_count: number;
+  }>;
 }
 
 export interface TableRequestRecord {

@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChefHat, Flame, LayoutDashboard, LogOut, QrCode, ShieldAlert, UtensilsCrossed } from 'lucide-react';
+import { BarChart3, ChefHat, Flame, LayoutDashboard, LogOut, QrCode, ShieldAlert, UtensilsCrossed } from 'lucide-react';
 import { getAdminSession, signOutAdmin, type AdminAuthSession } from '@/lib/admin-auth';
 import { SHOP_NAME } from '@/lib/shop-config';
 
@@ -27,6 +27,7 @@ const NAV_ITEMS = [
   { href: '/admin/kitchen', label: 'Màn hình Bếp', icon: ChefHat, exact: false },
   { href: '/admin/menu', label: 'Thực đơn', icon: UtensilsCrossed, exact: false },
   { href: '/admin/tables', label: 'Bàn & Mã QR', icon: QrCode, exact: false },
+  { href: '/admin/reports', label: 'Báo cáo', icon: BarChart3, exact: false },
 ];
 
 export function AdminGuard({ children }: { children: ReactNode }) {
@@ -90,13 +91,13 @@ export function AdminGuard({ children }: { children: ReactNode }) {
     <AdminContext.Provider value={{ session, logout: handleLogout }}>
       <div className="min-h-screen bg-stone-100 text-stone-900">
         <header className="print:hidden sticky top-0 z-30 bg-stone-950 text-white border-b border-stone-800 shadow-md">
-          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-6 min-w-0">
-              <Link href="/admin" className="flex items-center gap-2.5 shrink-0">
-                <div className="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center shadow">
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 lg:gap-5 min-w-0">
+              <Link href="/admin" className="flex items-center gap-2 shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-brand-600 flex items-center justify-center shadow">
                   <Flame className="w-5 h-5 text-amber-200" />
                 </div>
-                <div className="hidden sm:block">
+                <div className="hidden xl:block">
                   <p className="text-base font-extrabold leading-tight">{SHOP_NAME}</p>
                   <p className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">
                     Quản trị tổng & Bếp
@@ -104,7 +105,7 @@ export function AdminGuard({ children }: { children: ReactNode }) {
                 </div>
               </Link>
 
-              <nav className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                 {NAV_ITEMS.map(({ href, label, icon: Icon, exact }) => {
                   const active = exact
                     ? pathname === href
@@ -113,7 +114,7 @@ export function AdminGuard({ children }: { children: ReactNode }) {
                     <Link
                       key={href}
                       href={href}
-                      className={`h-11 px-4 rounded-xl font-bold text-sm sm:text-base inline-flex items-center gap-2 whitespace-nowrap transition ${
+                      className={`h-10 px-3 lg:px-3.5 rounded-xl font-bold text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
                         active
                           ? 'bg-brand-600 text-white shadow'
                           : 'text-stone-300 hover:bg-stone-800 hover:text-white'
@@ -127,22 +128,22 @@ export function AdminGuard({ children }: { children: ReactNode }) {
               </nav>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 shrink-0">
               {session.isMock && (
                 <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold">
                   DEV MOCK
                 </span>
               )}
-              <span className="hidden lg:inline text-sm text-stone-400 font-medium truncate max-w-[180px]">
+              <span className="hidden 2xl:inline text-sm text-stone-400 font-medium truncate max-w-[180px]">
                 {session.email}
               </span>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="h-10 px-3.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-sm inline-flex items-center gap-1.5 transition"
+                className="h-10 px-3 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-sm inline-flex items-center gap-1.5 transition"
               >
                 <LogOut className="w-4 h-4" />
-                <span className="hidden sm:inline">Đăng xuất</span>
+                <span className="hidden md:inline">Đăng xuất</span>
               </button>
             </div>
           </div>

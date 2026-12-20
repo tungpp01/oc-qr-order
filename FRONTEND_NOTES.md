@@ -84,3 +84,18 @@
 - `screenshots/04-admin-kitchen-kds.png` — Màn hình bếp KDS 3 cột ngang cho tablet
 - `screenshots/05-admin-menu-crud.png` — Quản lý thực đơn & bật/tắt hết hàng
 - `screenshots/06-admin-tables-qr.png` — Quản lý bàn, xoay token & tải/in QR khổ A4
+
+## 7. Kết quả kiểm thử Vòng 4 (Phiên bàn, Idempotency, Hủy đơn, Hóa đơn, Tạm ngừng nhận order, Báo cáo ngày)
+- **Kiểm tra tĩnh & Build**:
+  - `npx tsc --noEmit`: **0 lỗi**.
+  - `npm test`: **26/26 unit test passed** (gồm 7 test Vòng 4).
+  - `npm run build`: **thành công** (25 route/page biên dịch sạch).
+- **Kiểm thử luồng đầu cuối bằng tay trên Supabase dev thật (`NEXT_PUBLIC_USE_MOCK=false`, `http://localhost:3008`)**:
+  1. **Trạng thái bàn chưa mở (`/b/[token]`)**: ĐẠT — hiển thị banner `"Bàn chưa được mở"`, vẫn xem đầy đủ 5 nhóm / 15 món, bấm `"Gọi nhân viên mở bàn"` gửi `POST /api/table-requests` (`201`) thành công.
+  2. **Mở bàn tại `/admin/tables`**: ĐẠT — hiển thị badge `"Đang đóng"` / `"Đang mở"` cho 15 bàn; bấm `"Mở bàn"` ở Bàn 01 (`POST /api/admin/tables/:id/open` `201`) cập nhật badge sang `"Đang mở"` và bộ đếm `1/15 bàn đang mở`.
+  3. **Gửi order kèm `Idempotency-Key`, khách tự hủy đơn `new`, xem Hóa đơn (`/b/[token]` & `/b/[token]/bill`)**: ĐẠT — gửi đơn #1 (`201`) kèm `Idempotency-Key` tự sinh và khóa nút gửi khi đang xử lý; bấm `"Hủy đơn"` mở hộp xác nhận và hủy thành công (`POST /api/orders/:id/cancel` `200`, hiển thị `"Lý do hủy: Khách tự hủy"`); gửi đơn #2 (`220.000đ`), tab `"Hóa đơn"` và trang `/b/[token]/bill` hiển thị đúng các đợt hợp lệ (loại đơn đã hủy), tổng cộng dồn `220.000đ` và nút `"Yêu cầu thanh toán"`.
+  4. **Công tắc tạm ngừng nhận order & Hủy đơn kèm lý do tại `/admin/kitchen`**: ĐẠT — bấm tắt nhận order chuyển sang `"Đang tạm ngừng nhận order"`, trang khách hiện thông báo `"Quán đang tạm ngừng nhận order"`, bật lại hoạt động bình thường; modal `"Hủy"` bắt buộc nhập lý do trước khi bật nút xác nhận; chuyển trạng thái `new → preparing → served → paid` thành công.
+  5. **Báo cáo doanh thu ngày tại `/admin/reports`**: ĐẠT — mặc định ngày hiện tại theo múi giờ `Asia/Ho_Chi_Minh`, hiển thị đủ 4 thẻ KPI (Tổng doanh thu Paid, Đơn đã thanh toán, Tổng số đơn, Số đơn đã hủy), biểu đồ doanh thu theo giờ `0h–23h`, và Top 10 món bán chạy.
+  6. **Đóng bàn tại `/admin/tables`**: ĐẠT — bấm `"Đóng bàn"` sau khi các đơn đã `paid`/`cancelled` đóng phiên thành công (`200`), badge quay về `"Đang đóng"`, hỗ trợ modal ép đóng kèm lý do khi còn đơn chưa thanh toán.
+- **Sửa nhanh UI sau kiểm thử**:
+  - Thu gọn padding/breakpoint thanh điều hướng trên `components/AdminGuard.tsx` để đủ 5 mục (`Tổng quan`, `Bếp`, `Thực đơn`, `Bàn & Mã QR`, `Báo cáo`) không bị khuất trên màn hình `1015px`/tablet.

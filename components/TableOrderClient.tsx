@@ -8,11 +8,14 @@ import {
   CheckCircle2,
   ClipboardList,
   Flame,
+  Lock,
+  PauseCircle,
   Receipt,
   Search,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
+import { BillPanel } from '@/components/BillPanel';
 import { CartBar } from '@/components/CartBar';
 import { CartSheet } from '@/components/CartSheet';
 import { ItemOptionsModal } from '@/components/ItemOptionsModal';
@@ -21,14 +24,17 @@ import { OrderStatusPanel } from '@/components/OrderStatusPanel';
 import { ServiceActionsModal } from '@/components/ServiceActionsModal';
 import {
   ApiClientError,
+  cancelGuestOrder,
   createGuestOrder,
   createTableRequest,
+  fetchGuestBill,
   fetchGuestOrders,
   fetchMenu,
   fetchTableInfo,
   isMockEnabled,
 } from '@/lib/api-client';
 import { formatTime } from '@/lib/format';
+import { SHOP_NAME } from '@/lib/shop-config';
 import { createTableBrowserClient } from '@/lib/supabase/client';
 import type {
   CartItem,
@@ -37,13 +43,14 @@ import type {
   OrderRecord,
   SelectedOption,
   ServiceRequestItem,
+  TableBillRecord,
   TableInfo,
   TableRequestType,
 } from '@/lib/types';
 
 interface TableOrderClientProps {
   token: string;
-  initialTab?: 'menu' | 'orders';
+  initialTab?: 'menu' | 'orders' | 'bill';
 }
 
 export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClientProps) {
@@ -56,7 +63,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [activeTab, setActiveTab] = useState<'menu' | 'orders'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'bill'>(initialTab);
   const [selectedDish, setSelectedDish] = useState<MenuItem | null>(null);
 
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -65,7 +72,10 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [bill, setBill] = useState<TableBillRecord | null>(null);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [loadingBill, setLoadingBill] = useState(false);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
 
@@ -74,6 +84,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
   const [toast, setToast] = useState<string | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
   const cartStorageKey = `oc_cart_${token}`;
   const mockMode = isMockEnabled();
 
@@ -96,12 +107,25 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
   }, [cartStorageKey]);
 
   useEffect(() => {
+    // Reset Idempotency-Key whenever cart contents change
+    idempotencyKeyRef.current = null;
     try {
       sessionStorage.setItem(cartStorageKey, JSON.stringify(cart));
     } catch {
       // ignore storage errors
     }
   }, [cart, cartStorageKey]);
+
+  const refreshTableStatus = useCallback(async () => {
+    try {
+      const info = await fetchTableInfo(token);
+      setTable(info);
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.status === 401 || err.status === 404)) {
+        setTableError(err.message);
+      }
+    }
+  }, [token]);
 
   const fetchOrders = useCallback(
     async (silent = false) => {
@@ -116,6 +140,23 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
         }
       } finally {
         if (!silent) setLoadingOrders(false);
+      }
+    },
+    [token]
+  );
+
+  const fetchBillData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoadingBill(true);
+      try {
+        const data = await fetchGuestBill(token);
+        setBill(data);
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          setTableError(err.message);
+        }
+      } finally {
+        if (!silent) setLoadingBill(false);
       }
     },
     [token]
@@ -153,10 +194,15 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
       }
 
       try {
-        const [menuData, orderData] = await Promise.all([fetchMenu(), fetchGuestOrders(token)]);
+        const [menuData, orderData, billData] = await Promise.all([
+          fetchMenu(),
+          fetchGuestOrders(token),
+          fetchGuestBill(token).catch(() => null),
+        ]);
         if (cancelled) return;
         setCategories(menuData);
         setOrders(orderData);
+        setBill(billData);
         setLastUpdatedAt(new Date().toISOString());
       } catch (err) {
         if (!cancelled) {
@@ -185,13 +231,19 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
     let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
 
     if (supabase) {
-      const channelConfig = table.id
-        ? { event: '*' as const, schema: 'public', table: 'orders', filter: `table_id=eq.${table.id}` }
-        : { event: '*' as const, schema: 'public', table: 'orders' };
       channel = supabase
-        .channel(`orders-table-${table.id ?? table.table_number}`)
-        .on('postgres_changes', channelConfig, () => {
+        .channel(`guest-live-${table.table_number}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
           fetchOrders(true);
+          fetchBillData(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'table_sessions' }, () => {
+          refreshTableStatus();
+          fetchOrders(true);
+          fetchBillData(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => {
+          refreshTableStatus();
         })
         .subscribe((status) => {
           setRealtimeConnected(status === 'SUBSCRIBED');
@@ -200,7 +252,9 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
 
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
+        refreshTableStatus();
         fetchOrders(true);
+        if (activeTab === 'bill') fetchBillData(true);
       }
     }, 5000);
 
@@ -211,7 +265,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
         supabase.removeChannel(channel);
       }
     };
-  }, [table, token, mockMode, fetchOrders]);
+  }, [table, token, mockMode, activeTab, fetchOrders, fetchBillData, refreshTableStatus]);
 
   const menuMap = useMemo(() => {
     const map = new Map<string, MenuItem>();
@@ -238,6 +292,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
   );
 
   const serverTableTotal = useMemo<number | null>(() => {
+    if (bill) return bill.grand_total;
     const unpaid = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'paid');
     let hasSnapshot = false;
     let total = 0;
@@ -248,7 +303,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
       }
     }
     return hasSnapshot ? total : null;
-  }, [orders]);
+  }, [orders, bill]);
 
   const filteredCategories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -266,6 +321,22 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
       }))
       .filter((cat) => cat.menu_items.length > 0);
   }, [categories, activeCategoryId, searchQuery]);
+
+  const isTableOpen = table?.is_open !== false;
+  const isOrderingEnabled = table?.ordering_enabled !== false;
+  const canPlaceOrder = isTableOpen && isOrderingEnabled;
+
+  const handleSelectDish = (item: MenuItem) => {
+    if (!isTableOpen) {
+      showToast('Bàn chưa được mở. Vui lòng bấm "Gọi NV" để mở bàn!');
+      return;
+    }
+    if (!isOrderingEnabled) {
+      showToast('Quán đang tạm ngừng nhận order mới.');
+      return;
+    }
+    setSelectedDish(item);
+  };
 
   const handleAddToCart = (payload: {
     menuItem: MenuItem;
@@ -310,8 +381,21 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
 
   const handleSubmitOrder = async () => {
     if (cart.length === 0 || submittingOrder) return;
+    if (!canPlaceOrder) {
+      setSubmitError(
+        !isTableOpen
+          ? 'Bàn chưa được mở. Vui lòng bấm "Gọi nhân viên" để mở bàn.'
+          : 'Quán đang tạm ngừng nhận order mới.'
+      );
+      return;
+    }
+
     setSubmittingOrder(true);
     setSubmitError(null);
+
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+    }
 
     try {
       await createGuestOrder(
@@ -321,12 +405,14 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
           quantity: item.quantity,
           selectedOptionIds: item.selectedOptionIds,
           note: item.note,
-        }))
+        })),
+        idempotencyKeyRef.current
       );
 
+      idempotencyKeyRef.current = null;
       setCart([]);
       setCartOpen(false);
-      await fetchOrders(true);
+      await Promise.all([fetchOrders(true), fetchBillData(true)]);
       setActiveTab('orders');
       showToast('Đã gửi order xuống bếp thành công!');
     } catch (err) {
@@ -334,6 +420,9 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
         setSubmitError(err.message);
         if (err.rawMessage.toLowerCase().includes('unavailable')) {
           refreshMenu();
+        }
+        if (err.status === 409 || err.status === 503) {
+          refreshTableStatus();
         }
         if (err.status === 401) {
           setTableError(err.message);
@@ -343,6 +432,19 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
       }
     } finally {
       setSubmittingOrder(false);
+    }
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    setCancellingOrderId(orderId);
+    try {
+      await cancelGuestOrder(token, orderId);
+      await Promise.all([fetchOrders(true), fetchBillData(true)]);
+      showToast('Đã hủy đợt gọi món.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không thể hủy đơn này.');
+    } finally {
+      setCancellingOrderId(null);
     }
   };
 
@@ -383,7 +485,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
           <Flame className="w-8 h-8" />
         </div>
         <p className="text-lg font-bold text-shell-ink">Đang tải thực đơn bàn...</p>
-        <p className="text-sm text-shell-muted mt-1">Ốc Đêm Sài Gòn</p>
+        <p className="text-sm text-shell-muted mt-1">{SHOP_NAME}</p>
       </div>
     );
   }
@@ -425,7 +527,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-brand-100 text-xs font-semibold">
                 <Flame className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-                <span className="truncate">Ốc Đêm Sài Gòn</span>
+                <span className="truncate">{SHOP_NAME}</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight mt-0.5 truncate">
                 Bàn {String(table.table_number).padStart(2, '0')}
@@ -458,17 +560,18 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
             </div>
           )}
 
-          <div className="mt-4 grid grid-cols-2 gap-2 bg-black/15 p-1 rounded-2xl">
+          {/* 3-Tab Switcher: Thực đơn / Đơn đặt / Hóa đơn */}
+          <div className="mt-4 grid grid-cols-3 gap-1.5 bg-black/15 p-1 rounded-2xl">
             <button
               type="button"
               onClick={() => setActiveTab('menu')}
-              className={`h-11 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition ${
+              className={`h-11 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition ${
                 activeTab === 'menu'
                   ? 'bg-white text-brand-700 shadow-sm'
                   : 'text-white/90 hover:bg-white/10'
               }`}
             >
-              <UtensilsCrossed className="w-4 h-4" />
+              <UtensilsCrossed className="w-4 h-4 shrink-0" />
               <span>Thực đơn</span>
             </button>
             <button
@@ -477,17 +580,17 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
                 setActiveTab('orders');
                 fetchOrders(true);
               }}
-              className={`h-11 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition ${
+              className={`h-11 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition ${
                 activeTab === 'orders'
                   ? 'bg-white text-brand-700 shadow-sm'
                   : 'text-white/90 hover:bg-white/10'
               }`}
             >
-              <ClipboardList className="w-4 h-4" />
-              <span>Theo dõi đơn</span>
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>Đơn đặt</span>
               {activeOrderCount > 0 && (
                 <span
-                  className={`min-w-5 h-5 px-1.5 rounded-full text-xs font-extrabold flex items-center justify-center ${
+                  className={`min-w-5 h-5 px-1 rounded-full text-[11px] font-extrabold flex items-center justify-center ${
                     activeTab === 'orders'
                       ? 'bg-brand-600 text-white'
                       : 'bg-amber-300 text-brand-900'
@@ -497,9 +600,64 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('bill');
+                fetchBillData(false);
+              }}
+              className={`h-11 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition ${
+                activeTab === 'bill'
+                  ? 'bg-white text-brand-700 shadow-sm'
+                  : 'text-white/90 hover:bg-white/10'
+              }`}
+            >
+              <Receipt className="w-4 h-4 shrink-0" />
+              <span>Hóa đơn</span>
+            </button>
           </div>
         </div>
       </header>
+
+      {/* Banner: Table session is NOT open */}
+      {!isTableOpen && (
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 space-y-2.5 text-amber-950">
+            <div className="flex items-start gap-2.5">
+              <Lock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-base font-extrabold">Bàn chưa được mở</p>
+                <p className="text-sm text-amber-900 mt-0.5">
+                  Quý khách có thể xem trước thực đơn và bấm <strong>Gọi nhân viên</strong> để mở bàn bắt đầu đặt món.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setServiceModal('call_staff')}
+              className="w-full h-11 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition"
+            >
+              <BellRing className="w-4 h-4" />
+              <span>Gọi nhân viên mở bàn</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Banner: Restaurant temporarily paused ordering */}
+      {!isOrderingEnabled && (
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-4 flex items-start gap-2.5 text-red-900">
+            <PauseCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-base font-extrabold">Quán đang tạm ngừng nhận order</p>
+              <p className="text-sm text-red-800 mt-0.5">
+                Bếp đang quá tải hoặc tạm dừng nhận đơn mới. Quý khách vui lòng đợi ít phút hoặc gọi nhân viên hỗ trợ.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {menuError && (
         <div className="max-w-lg mx-auto px-4 pt-3">
@@ -627,7 +785,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
                         key={item.id}
                         item={item}
                         inCartQty={cartQtyByDish.get(item.id) ?? 0}
-                        onSelect={setSelectedDish}
+                        onSelect={handleSelectDish}
                       />
                     ))}
                   </div>
@@ -636,7 +794,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
             )}
           </main>
         </>
-      ) : (
+      ) : activeTab === 'orders' ? (
         <main className="max-w-lg mx-auto px-4 pt-4">
           <OrderStatusPanel
             orders={orders}
@@ -644,21 +802,35 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
             loading={loadingOrders}
             realtimeConnected={realtimeConnected}
             lastUpdatedAt={lastUpdatedAt}
+            cancellingOrderId={cancellingOrderId}
             onRefresh={() => fetchOrders(false)}
+            onBackToMenu={() => setActiveTab('menu')}
+            onRequestPayment={() => setServiceModal('request_payment')}
+            onCancelOrder={handleCancelOrder}
+          />
+        </main>
+      ) : (
+        <main className="max-w-lg mx-auto px-4 pt-4">
+          <BillPanel
+            bill={bill}
+            loading={loadingBill}
+            onRefresh={() => fetchBillData(false)}
             onBackToMenu={() => setActiveTab('menu')}
             onRequestPayment={() => setServiceModal('request_payment')}
           />
         </main>
       )}
 
-      <CartBar
-        totalCount={cartTotalCount}
-        totalPrice={cartTotalPrice}
-        onOpen={() => {
-          setSubmitError(null);
-          setCartOpen(true);
-        }}
-      />
+      {canPlaceOrder && (
+        <CartBar
+          totalCount={cartTotalCount}
+          totalPrice={cartTotalPrice}
+          onOpen={() => {
+            setSubmitError(null);
+            setCartOpen(true);
+          }}
+        />
+      )}
 
       <ItemOptionsModal
         item={selectedDish}

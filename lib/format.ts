@@ -106,6 +106,21 @@ export function mapApiErrorToVietnamese(status: number, rawMessage?: string): st
   const cleanRaw = (rawMessage ?? '').trim();
   const msg = cleanRaw.toLowerCase();
 
+  if (status === 503 || msg.includes('temporarily disabled')) {
+    return 'Quán đang tạm ngừng nhận order mới. Vui lòng thử lại sau ít phút hoặc gọi nhân viên.';
+  }
+  if (status === 409 && msg.includes('session is not open')) {
+    return 'Bàn chưa được mở. Vui lòng bấm "Gọi nhân viên" để mở bàn trước khi đặt món.';
+  }
+  if (status === 409 && msg.includes('only new orders')) {
+    return 'Đơn đã được bếp tiếp nhận nên không thể tự hủy. Vui lòng gọi nhân viên hỗ trợ.';
+  }
+  if (status === 409 && msg.includes('open orders')) {
+    return 'Bàn vẫn còn đơn chưa thanh toán/hủy. Vui lòng thanh toán hết hoặc ép đóng bàn kèm lý do.';
+  }
+  if (msg.includes('cancel_reason')) {
+    return 'Vui lòng nhập lý do hủy đơn.';
+  }
   if (status === 429 || msg.includes('rate limit')) {
     return cleanRaw
       ? `Vượt giới hạn gửi đơn từ máy chủ: ${cleanRaw}. Vui lòng đợi một lát rồi thử lại.`

@@ -8,10 +8,13 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
+  PauseCircle,
+  PlayCircle,
   Receipt,
   RefreshCw,
   Volume2,
   VolumeX,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useAdminAuth } from '@/components/AdminGuard';
@@ -19,7 +22,9 @@ import {
   completeTableRequest,
   fetchAdminOrders,
   fetchAdminTableRequests,
+  fetchShopSettings,
   isMockEnabled,
+  updateAdminSettings,
   updateOrderStatus,
 } from '@/lib/api-client';
 import { getBrowserSupabaseAuthClient } from '@/lib/admin-auth';
@@ -67,6 +72,9 @@ export default function AdminKitchenPage() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [orderingEnabled, setOrderingEnabled] = useState(true);
+  const [togglingOrdering, setTogglingOrdering] = useState(false);
+  const [cancelModal, setCancelModal] = useState<{ orderId: string; tableNumber: number; reason: string } | null>(null);
   const [realtimeLive, setRealtimeLive] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
 
@@ -77,10 +85,12 @@ export default function AdminKitchenPage() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const [orderList, reqList] = await Promise.all([
+        const [orderList, reqList, settings] = await Promise.all([
           fetchAdminOrders(session.accessToken, ['new', 'preparing', 'served']),
           fetchAdminTableRequests(session.accessToken, 'open'),
+          fetchShopSettings().catch(() => ({ ordering_enabled: true })),
         ]);
+        setOrderingEnabled(settings.ordering_enabled);
 
         // Trigger chime when a brand new 'new' order arrives after initial load
         if (hasLoadedOnceRef.current && soundEnabled) {
@@ -149,17 +159,44 @@ export default function AdminKitchenPage() {
     };
   }, [loadKitchenData]);
 
-  const handleTransitionOrder = async (orderId: string, nextStatus: OrderStatus) => {
+  const handleToggleOrdering = async () => {
+    setTogglingOrdering(true);
+    setError(null);
+    try {
+      const updated = await updateAdminSettings(session.accessToken, !orderingEnabled);
+      setOrderingEnabled(updated.ordering_enabled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể đổi trạng thái nhận order.');
+    } finally {
+      setTogglingOrdering(false);
+    }
+  };
+
+  const handleTransitionOrder = async (
+    orderId: string,
+    nextStatus: OrderStatus,
+    cancelReason?: string
+  ) => {
     setBusyId(orderId);
     setError(null);
     try {
-      await updateOrderStatus(session.accessToken, orderId, nextStatus);
+      await updateOrderStatus(session.accessToken, orderId, nextStatus, cancelReason);
       await loadKitchenData(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái đơn.');
     } finally {
       setBusyId(null);
     }
+  };
+
+  const handleConfirmAdminCancel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelModal) return;
+    const trimmed = cancelModal.reason.trim();
+    if (!trimmed) return;
+    const id = cancelModal.orderId;
+    setCancelModal(null);
+    await handleTransitionOrder(id, 'cancelled', trimmed);
   };
 
   const handleCompleteRequest = async (requestId: string) => {
@@ -298,7 +335,13 @@ export default function AdminKitchenPage() {
             <button
               type="button"
               disabled={isBusy}
-              onClick={() => handleTransitionOrder(order.id, 'cancelled')}
+              onClick={() =>
+                setCancelModal({
+                  orderId: order.id,
+                  tableNumber: order.tables?.table_number ?? 0,
+                  reason: '',
+                })
+              }
               title="Hủy đơn này"
               className="h-14 px-4 rounded-xl bg-white hover:bg-red-50 border-2 border-red-200 text-red-700 font-bold text-base transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
@@ -340,7 +383,30 @@ export default function AdminKitchenPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={togglingOrdering}
+            onClick={handleToggleOrdering}
+            className={`h-12 px-4 rounded-xl font-extrabold text-sm sm:text-base inline-flex items-center gap-2 border-2 transition ${
+              orderingEnabled
+                ? 'bg-herb-50 border-herb-600 text-herb-700 hover:bg-herb-100'
+                : 'bg-red-600 border-red-700 text-white hover:bg-red-700'
+            }`}
+          >
+            {orderingEnabled ? (
+              <>
+                <PlayCircle className="w-5 h-5" />
+                <span>Đang nhận order</span>
+              </>
+            ) : (
+              <>
+                <PauseCircle className="w-5 h-5" />
+                <span>Đang tạm ngừng nhận order</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -552,6 +618,81 @@ export default function AdminKitchenPage() {
           )}
         </section>
       </div>
+
+      {/* Admin Cancel Reason Modal */}
+      {cancelModal && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4"
+          onClick={() => setCancelModal(null)}
+        >
+          <form
+            onSubmit={handleConfirmAdminCancel}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-3xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-extrabold text-stone-900">
+                Hủy đơn Bàn {String(cancelModal.tableNumber).padStart(2, '0')}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCancelModal(null)}
+                className="w-9 h-9 rounded-full bg-stone-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-stone-600">
+              Vui lòng chọn hoặc nhập lý do hủy đơn (bắt buộc):
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {['Hết nguyên liệu', 'Khách yêu cầu hủy', 'Đặt nhầm bàn', 'Món tạm ngưng'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() =>
+                    setCancelModal((prev) => (prev ? { ...prev, reason: preset } : null))
+                  }
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                    cancelModal.reason === preset
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-stone-100 text-stone-700 border-stone-200 hover:border-red-300'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              required
+              maxLength={200}
+              value={cancelModal.reason}
+              onChange={(e) =>
+                setCancelModal((prev) => (prev ? { ...prev, reason: e.target.value } : null))
+              }
+              placeholder="Nhập lý do hủy đơn..."
+              className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-sm"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCancelModal(null)}
+                className="h-11 px-4 rounded-xl bg-stone-100 font-bold text-sm"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={!cancelModal.reason.trim()}
+                className="h-11 px-5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm disabled:opacity-50"
+              >
+                Xác nhận hủy đơn
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   );
 }

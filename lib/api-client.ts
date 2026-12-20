@@ -7,10 +7,13 @@ import type {
   AdminTable,
   AdminTableWithQr,
   CategoryWithItems,
+  DailyReport,
   ItemOption,
   MenuItem,
   OrderRecord,
   OrderStatus,
+  ShopSettings,
+  TableBillRecord,
   TableInfo,
   TableRequestRecord,
   TableRequestType,
@@ -74,17 +77,25 @@ export async function fetchTableInfo(token: string): Promise<TableInfo> {
     const { data, error } = await mock.from('tables').select('id,table_number').maybeSingle();
     if (error) throw new ApiClientError(400, error.message);
     if (!data) throw new ApiClientError(404, 'Table not found');
-    return data as TableInfo;
+    return { ...(data as TableInfo), is_open: true, ordering_enabled: true };
   }
 
   const res = await fetch(`/api/tables/${encodeURIComponent(token)}`, {
     cache: 'no-store',
   });
-  const data = await parseJsonOrThrow<{ table_number: number; id?: string }>(res);
+  const data = await parseJsonOrThrow<TableInfo>(res);
   if (typeof data?.table_number !== 'number' || data.table_number < 1) {
     throw new ApiClientError(404, 'Table not found');
   }
   return data;
+}
+
+export async function fetchShopSettings(): Promise<ShopSettings> {
+  if (isMockEnabled()) {
+    return { ordering_enabled: true };
+  }
+  const res = await fetch('/api/settings', { cache: 'no-store' });
+  return parseJsonOrThrow<ShopSettings>(res);
 }
 
 export async function fetchMenu(): Promise<CategoryWithItems[]> {
@@ -111,7 +122,8 @@ export async function fetchGuestOrders(token: string): Promise<OrderRecord[]> {
 
 export async function createGuestOrder(
   token: string,
-  items: { menuItemId: string; quantity: number; selectedOptionIds: string[]; note: string }[]
+  items: { menuItemId: string; quantity: number; selectedOptionIds: string[]; note: string }[],
+  idempotencyKey?: string
 ): Promise<{ id: string; status: OrderStatus; total_amount?: number }> {
   if (isMockEnabled()) {
     const mock = createDemoSupabaseClient({ token });
@@ -127,15 +139,57 @@ export async function createGuestOrder(
     return data as { id: string; status: OrderStatus; total_amount?: number };
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-table-token': token,
+  };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+
   const res = await fetch('/api/orders', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-table-token': token,
-    },
+    headers,
     body: JSON.stringify({ items }),
   });
   return parseJsonOrThrow(res);
+}
+
+export async function cancelGuestOrder(token: string, orderId: string): Promise<OrderRecord> {
+  if (isMockEnabled()) {
+    const mock = createDemoSupabaseClient({ isAdmin: true });
+    const { data, error } = await mock
+      .from('orders')
+      .update({ status: 'cancelled' })
+      .eq('id', orderId)
+      .select()
+      .single();
+    if (error) throw new ApiClientError(400, error.message);
+    return data as OrderRecord;
+  }
+  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: 'POST',
+    headers: { 'x-table-token': token },
+  });
+  return parseJsonOrThrow<OrderRecord>(res);
+}
+
+export async function fetchGuestBill(token: string): Promise<TableBillRecord> {
+  if (isMockEnabled()) {
+    const orders = (await fetchGuestOrders(token)).filter((o) => o.status !== 'cancelled');
+    const grand_total = orders.reduce((s, o) => s + (o.total_amount ?? 0), 0);
+    return {
+      table_number: 1,
+      is_open: true,
+      session_id: 'mock-session',
+      opened_at: new Date().toISOString(),
+      orders,
+      grand_total,
+    };
+  }
+  const res = await fetch('/api/orders/bill', {
+    headers: { 'x-table-token': token },
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<TableBillRecord>(res);
 }
 
 export async function createTableRequest(
@@ -203,7 +257,8 @@ export async function fetchAdminOrders(
 export async function updateOrderStatus(
   accessToken: string,
   orderId: string,
-  status: OrderStatus
+  status: OrderStatus,
+  cancelReason?: string
 ): Promise<OrderRecord> {
   if (isMockEnabled()) {
     const mock = createDemoSupabaseClient({ isAdmin: true });
@@ -216,12 +271,71 @@ export async function updateOrderStatus(
     if (error) throw new ApiClientError(400, error.message);
     return data as OrderRecord;
   }
+  const payload: { status: OrderStatus; cancel_reason?: string } = { status };
+  if (status === 'cancelled' && cancelReason) {
+    payload.cancel_reason = cancelReason;
+  }
   const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
     method: 'PATCH',
     headers: adminHeaders(accessToken),
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(payload),
   });
   return parseJsonOrThrow<OrderRecord>(res);
+}
+
+export async function updateAdminSettings(
+  accessToken: string,
+  ordering_enabled: boolean
+): Promise<ShopSettings> {
+  if (isMockEnabled()) {
+    return { ordering_enabled, updated_at: new Date().toISOString() };
+  }
+  const res = await fetch('/api/admin/settings', {
+    method: 'PATCH',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify({ ordering_enabled }),
+  });
+  return parseJsonOrThrow<ShopSettings>(res);
+}
+
+export async function openAdminTableSession(accessToken: string, tableId: string) {
+  if (isMockEnabled()) {
+    return { id: crypto.randomUUID(), table_id: tableId, opened_at: new Date().toISOString(), closed_at: null };
+  }
+  const res = await fetch(`/api/admin/tables/${encodeURIComponent(tableId)}/open`, {
+    method: 'POST',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function closeAdminTableSession(
+  accessToken: string,
+  tableId: string,
+  opts?: { force?: boolean; reason?: string }
+) {
+  if (isMockEnabled()) {
+    return { id: crypto.randomUUID(), table_id: tableId, closed_at: new Date().toISOString() };
+  }
+  const res = await fetch(`/api/admin/tables/${encodeURIComponent(tableId)}/close`, {
+    method: 'POST',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify({ force: Boolean(opts?.force), reason: opts?.reason ?? '' }),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function fetchAdminDailyReport(
+  accessToken: string,
+  date?: string
+): Promise<DailyReport> {
+  const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+  const res = await fetch(`/api/admin/reports/daily${qs}`, {
+    headers: adminHeaders(accessToken),
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<DailyReport>(res);
 }
 
 export async function fetchAdminTableRequests(

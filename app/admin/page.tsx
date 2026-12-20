@@ -138,10 +138,16 @@ export default function AdminDashboardPage() {
   }, [loadDashboard]);
 
   const handleTransition = async (orderId: string, nextStatus: OrderStatus) => {
+    let cancelReason: string | undefined;
+    if (nextStatus === 'cancelled') {
+      const input = window.prompt('Nhập lý do hủy đơn (bắt buộc):');
+      if (!input || !input.trim()) return;
+      cancelReason = input.trim();
+    }
     setBusyId(orderId);
     setError(null);
     try {
-      await updateOrderStatus(session.accessToken, orderId, nextStatus);
+      await updateOrderStatus(session.accessToken, orderId, nextStatus, cancelReason);
       await loadDashboard(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái đơn.');
