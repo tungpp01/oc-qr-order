@@ -221,15 +221,7 @@ export default function AdminReportsPage() {
             ) : (
               <div className="space-y-3">
                 {report.top_items.map((item, idx) => {
-                  const maxRev = Math.max(...report.top_items.map((t) => t.revenue), 1);
-                  const pct =
-                    item.revenue > 0
-                      ? Math.max(8, Math.round((item.revenue / maxRev) * 100))
-                      : Math.max(8, Math.round((item.quantity / maxItemQty) * 100));
-                  const isWeight = item.sale_unit === 'weight' && (item.total_weight_g ?? 0) > 0;
-                  const qtyLabel = isWeight
-                    ? `${(item.total_weight_kg ?? (item.total_weight_g ?? 0) / 1000).toFixed(2).replace(/\.?0+$/, '')} kg`
-                    : `${item.quantity} phần`;
+                  const pct = Math.max(8, Math.round((item.quantity / maxItemQty) * 100));
                   return (
                     <div key={item.menu_item_id} className="space-y-1">
                       <div className="flex items-center justify-between gap-2 text-sm">
@@ -240,7 +232,7 @@ export default function AdminReportsPage() {
                           {item.name}
                         </span>
                         <span className="font-extrabold text-brand-700 shrink-0">
-                          {qtyLabel} • {formatVND(item.revenue)}
+                          {item.quantity} phần • {formatVND(item.revenue)}
                         </span>
                       </div>
                       <div className="h-2.5 rounded-full bg-stone-100 overflow-hidden">

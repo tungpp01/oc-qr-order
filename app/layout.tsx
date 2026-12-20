@@ -10,8 +10,8 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: 'Ốc Đêm Sài Gòn — Gọi món tại bàn qua QR',
-  description: 'Thực đơn quán ốc tươi sống, gọi món nhanh tại bàn bằng mã QR và theo dõi trạng thái trực tiếp.',
+  title: 'Sáng Ốc — Gọi món tại bàn qua QR',
+  description: 'Thực đơn Sáng Ốc tươi sống, gọi món nhanh tại bàn bằng mã QR và theo dõi trạng thái trực tiếp.',
 };
 
 export const viewport: Viewport = {

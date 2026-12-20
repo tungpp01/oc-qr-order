@@ -33,7 +33,7 @@
 | 1 | Mở `/b/20000000-0000-0000-0000-000000000001` (mobile 390×844) | **Đạt** — Không có banner mock, nhận đúng **Bàn 01** từ `GET /api/tables/{token}`, tải đủ 5 nhóm / 15 món từ Supabase. |
 | 2 | Thêm 3 món có tùy chọn (`Ốc hương xào bơ tỏi` Cay nhiều + note `Nhiều tỏi phi`, `Ốc móng tay xào rau muống` Xào tỏi + Xào me, `Nghêu hấp sả` Ít cay) và gửi order | **Đạt** — Giỏ hàng hiện 3 món, `Tạm tính 275.000đ`, gửi `POST /api/orders` thành công (HTTP 201). |
 | 3 | Kiểm tra giá snapshot ở trang theo dõi đơn của khách | **Đạt** — Hiển thị đúng `275.000đ` và đơn giá từng món từ server (`120.000đ`, `85.000đ`, `70.000đ`), trạng thái `Đã nhận đơn`. |
-| 4 | Đăng nhập `/admin/login` bằng Supabase Auth thật (`admin-dev@ocdem.vn`, `role: admin`) | **Đạt** — Vào `/admin/kitchen`, hiện `Realtime đang kết nối` và `Âm báo: Bật`. |
+| 4 | Đăng nhập `/admin/login` bằng Supabase Auth thật (tài khoản `role: admin`) | **Đạt** — Vào `/admin/kitchen`, hiện `Realtime đang kết nối` và `Âm báo: Bật`. |
 | 5 | Bếp nhận đơn Bàn 01 → `preparing` → `served` | **Đạt** — Chuyển lần lượt `Đơn mới → Đang chế biến → Chờ thanh toán`. Đã bổ sung RLS policy `admin reads order items` để hiển thị đủ 3 món trên thẻ bếp (đã xác nhận `GET /api/admin/orders` trả đủ 3 `order_items`). |
 | 6 | Khách kiểm tra lại `/b/{token}/orders` | **Đạt** — Thấy trạng thái cập nhật `Đã lên món` và tổng `275.000đ`. |
 | 7 | Khách bấm **Gọi NV** kèm `note` (`Xin thêm đá lạnh - Cho xin 2 xô đá`) | **Đạt** — `POST /api/table-requests` trả 201, bếp thấy ngay ở cột **Yêu cầu từ bàn** kèm đúng nội dung `note` và bấm **Xong** đóng thành công. |
@@ -99,15 +99,6 @@
   6. **Đóng bàn tại `/admin/tables`**: ĐẠT — bấm `"Đóng bàn"` sau khi các đơn đã `paid`/`cancelled` đóng phiên thành công (`200`), badge quay về `"Đang đóng"`, hỗ trợ modal ép đóng kèm lý do khi còn đơn chưa thanh toán.
 - **Sửa nhanh UI sau kiểm thử**:
   - Thu gọn padding/breakpoint thanh điều hướng trên `components/AdminGuard.tsx` để đủ 5 mục (`Tổng quan`, `Bếp`, `Thực đơn`, `Bàn & Mã QR`, `Báo cáo`) không bị khuất trên màn hình `1015px`/tablet.
-
-## 8. Kết quả kiểm thử Món bán theo cân (Mục 7 & Mục 8)
-- **Kiểm tra tĩnh & Build**:
-  - `npx tsc --noEmit`: **0 lỗi**.
-  - `npm test`: **33/33 unit test passed** + **12/12 integration test Supabase thật passed**.
-  - `npm run build`: **thành công** (bao gồm route `PATCH /api/admin/order-items/[orderItemId]/weight`).
-- **Kiểm thử luồng đầu cuối trên Supabase dev thật (`NEXT_PUBLIC_USE_MOCK=false`, `http://localhost:3009`)**:
-  1. **Cấu hình món theo cân tại `/admin/menu`**: ĐẠT — hiển thị `420.000đ/kg (42.000đ/lạng)`, `"Bán theo cân • Tối thiểu 2 lạng • Bước 1 lạng"`; modal sửa/thêm có chọn loại bán (`Theo phần` / `Theo cân`), `Giá mỗi kg`, `Tối thiểu (gam)`, `Bước nhảy (gam)`.
-  2. **Thẻ món, hộp chọn lạng & giỏ hàng tại `/b/[token]`**: ĐẠT — thẻ món hiện giá/kg & giá/lạng; hộp chọn món dùng bộ chọn `-`/`+` theo bước `step_g` kèm dòng `"Giá chính xác sau khi cân"`; đặt `3 lạng (300g)` `Ốc hương xào bơ tỏi` (`126.000đ`) + `1× Bia Tiger lon` (`25.000đ`) hiển thị đúng nhãn `"Tạm tính"` trên giỏ hàng, trang đơn đặt và hóa đơn.
-  3. **Nhập cân thực tế & khóa thanh toán tại `/admin/kitchen`**: ĐẠT — ở cột `"Chờ thanh toán"`, nút `"Đã thanh toán"` bị khóa (`disabled`) kèm cảnh báo khi còn món chưa cân; nhập `340g` và bấm `"Lưu cân"` cập nhật ngay `"Đã cân: 340g (+40g (+0.4 lạng))"`, giá dòng thành `143.000đ` (làm tròn 1.000đ), tổng đơn `168.000đ`, mở khóa nút `"Đã thanh toán"` và chuyển sang `paid` thành công.
-  4. **Hóa đơn khách (`/b/[token]/bill`) & Báo cáo (`/admin/reports`)**: ĐẠT — hóa đơn cập nhật `"Đã cân: 3.4 lạng (340g)"`, `143.000đ` và bỏ nhãn `"Tạm tính"`; báo cáo ngày cộng đúng `168.000đ` và hiển thị `0.34 kg` ở Top 10 món bán chạy.
-  5. **Đóng bàn tại `/admin/tables`**: ĐẠT — đóng bàn bình thường (`200`) sau khi đơn đã `paid`.
+- **Đổi thương hiệu & Hủy món theo cân**:
+  - Đã gỡ toàn bộ UI/logic món bán theo cân, khôi phục bán theo món với giá cố định.
+  - Đổi tên thương hiệu toàn hệ thống sang **"Sáng Ốc"** (`app/layout.tsx`, `lib/shop-config.ts`, `app/page.tsx`, `/b/[token]`, `/admin/login`, `/admin/tables` in QR A4, `README.md`, `FRONTEND_NOTES.md`).

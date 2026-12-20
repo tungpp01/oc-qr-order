@@ -1,4 +1,4 @@
-# Ốc Đêm Sài Gòn — QR Seafood Ordering App (Next.js App Router + Tailwind + Supabase)
+# Sáng Ốc — QR Seafood Ordering App (Next.js App Router + Tailwind + Supabase)
 
 Full-stack QR ordering web app for seafood restaurants: mobile-first guest ordering at `/b/[token]`, realtime order status tracking, admin master dashboard, kitchen KDS screen, menu CRUD, and A4 QR table printing.
 
@@ -30,7 +30,7 @@ npm test
 | `ORDER_RATE_LIMIT_PER_MINUTE` | no (default `10`) | Server only; integer `1`–`1000` |
 | `BASE_URL` | yes for QR endpoint | Server only, e.g. `https://oc-qr-order.vercel.app` |
 | `NEXT_PUBLIC_USE_MOCK` | no (default `false`) | Dev-only client mock toggle; strictly disabled when unset and **never** active in `NODE_ENV=production` |
-| `NEXT_PUBLIC_SHOP_NAME` | no | Optional brand name override (default: `Ốc Đêm Sài Gòn`) |
+| `NEXT_PUBLIC_SHOP_NAME` | no | Optional brand name override (default: `Sáng Ốc`) |
 
 ### Where `SUPABASE_SERVICE_ROLE_KEY` is used
 - **`lib/supabase/server.ts`** (guarded with `import 'server-only'`): defines `createServiceRequestClient(request)`.

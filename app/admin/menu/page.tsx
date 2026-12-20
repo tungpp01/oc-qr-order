@@ -25,8 +25,8 @@ import {
   updateAdminCategory,
   updateAdminMenuItem,
 } from '@/lib/api-client';
-import { OPTION_GROUP_LABELS, formatLang, formatVND, getDishImage } from '@/lib/format';
-import type { AdminCategory, ItemOption, MenuItem, OptionGroup, SaleUnit } from '@/lib/types';
+import { OPTION_GROUP_LABELS, formatVND, getDishImage } from '@/lib/format';
+import type { AdminCategory, ItemOption, MenuItem, OptionGroup } from '@/lib/types';
 
 const PRESET_IMAGES = [
   { label: 'Ốc hương', url: '/images/oc-huong.jpg' },
@@ -57,11 +57,7 @@ export default function AdminMenuPage() {
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [itemName, setItemName] = useState('');
   const [itemDesc, setItemDesc] = useState('');
-  const [itemSaleUnit, setItemSaleUnit] = useState<SaleUnit>('portion');
   const [itemPrice, setItemPrice] = useState('90000');
-  const [itemPricePerKg, setItemPricePerKg] = useState('350000');
-  const [itemMinWeightG, setItemMinWeightG] = useState('200');
-  const [itemStepG, setItemStepG] = useState('100');
   const [itemCategoryId, setItemCategoryId] = useState('');
   const [itemImageUrl, setItemImageUrl] = useState('');
   const [itemAvailable, setItemAvailable] = useState(true);
@@ -166,11 +162,7 @@ export default function AdminMenuPage() {
     setEditingItem(null);
     setItemName('');
     setItemDesc('');
-    setItemSaleUnit('portion');
     setItemPrice('85000');
-    setItemPricePerKg('350000');
-    setItemMinWeightG('200');
-    setItemStepG('100');
     setItemCategoryId(
       activeCategoryId !== 'all' ? activeCategoryId : (categories[0]?.id ?? '')
     );
@@ -183,11 +175,7 @@ export default function AdminMenuPage() {
     setEditingItem(item);
     setItemName(item.name);
     setItemDesc(item.description ?? '');
-    setItemSaleUnit(item.sale_unit === 'weight' ? 'weight' : 'portion');
     setItemPrice(String(item.price));
-    setItemPricePerKg(String(item.price_per_kg ?? item.price * 10));
-    setItemMinWeightG(String(item.min_weight_g ?? 200));
-    setItemStepG(String(item.step_g ?? 100));
     setItemCategoryId(item.category_id ?? categories[0]?.id ?? '');
     setItemImageUrl(item.image_url ?? '');
     setItemAvailable(item.is_available);
@@ -199,22 +187,12 @@ export default function AdminMenuPage() {
     setSaving(true);
     setError(null);
     try {
-      const isWeight = itemSaleUnit === 'weight';
-      const pricePerKg = Math.max(0, Number.parseInt(itemPricePerKg, 10) || 0);
-      const minWeightG = Math.max(50, Number.parseInt(itemMinWeightG, 10) || 100);
-      const stepG = Math.max(50, Number.parseInt(itemStepG, 10) || 100);
-      const price = isWeight
-        ? Math.round(pricePerKg / 10)
-        : Math.max(0, Number.parseInt(itemPrice, 10) || 0);
+      const price = Math.max(0, Number.parseInt(itemPrice, 10) || 0);
       const body = {
         category_id: itemCategoryId,
         name: itemName.trim(),
         description: itemDesc.trim(),
         price,
-        sale_unit: itemSaleUnit,
-        price_per_kg: isWeight ? pricePerKg : null,
-        min_weight_g: isWeight ? minWeightG : 100,
-        step_g: isWeight ? stepG : 100,
         image_url: itemImageUrl.trim() || null,
         is_available: itemAvailable,
       };
@@ -448,23 +426,9 @@ export default function AdminMenuPage() {
                     <p className="text-xs text-stone-500 line-clamp-2 mt-0.5">
                       {item.description || 'Chưa có mô tả'}
                     </p>
-                    {item.sale_unit === 'weight' && item.price_per_kg != null ? (
-                      <div className="mt-2">
-                        <p className="text-base font-extrabold text-brand-700">
-                          {formatVND(item.price_per_kg)}/kg
-                          <span className="ml-1.5 text-xs font-bold text-teal-700">
-                            ({formatVND(Math.round(item.price_per_kg / 10))}/lạng)
-                          </span>
-                        </p>
-                        <p className="text-[11px] font-semibold text-stone-500">
-                          Bán theo cân • Tối thiểu {formatLang(item.min_weight_g ?? 100)} • Bước {formatLang(item.step_g ?? 100)}
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="text-lg font-extrabold text-brand-700 mt-2">
-                        {formatVND(item.price)}
-                      </p>
-                    )}
+                    <p className="text-lg font-extrabold text-brand-700 mt-2">
+                      {formatVND(item.price)}
+                    </p>
                   </div>
                 </div>
 
@@ -623,77 +587,17 @@ export default function AdminMenuPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-bold mb-1">Loại bán</label>
-                <select
-                  value={itemSaleUnit}
-                  onChange={(e) => setItemSaleUnit(e.target.value as SaleUnit)}
-                  className="w-full h-11 px-3 rounded-xl border border-stone-300 text-base bg-white"
-                >
-                  <option value="portion">Theo phần</option>
-                  <option value="weight">Theo cân (kg / lạng)</option>
-                </select>
+                <label className="block text-sm font-bold mb-1">Giá bán (VNĐ)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  required
+                  value={itemPrice}
+                  onChange={(e) => setItemPrice(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-base"
+                />
               </div>
-
-              {itemSaleUnit === 'weight' ? (
-                <>
-                  <div className="sm:col-span-2">
-                    <label className="block text-sm font-bold mb-1">
-                      Giá mỗi kg (VNĐ/kg) — tương đương{' '}
-                      {formatVND(Math.round((Number.parseInt(itemPricePerKg, 10) || 0) / 10))}/lạng
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1000}
-                      required
-                      value={itemPricePerKg}
-                      onChange={(e) => setItemPricePerKg(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-bold mb-1">
-                      Tối thiểu (gam) — {formatLang(Number.parseInt(itemMinWeightG, 10) || 100)}
-                    </label>
-                    <input
-                      type="number"
-                      min={50}
-                      step={50}
-                      required
-                      value={itemMinWeightG}
-                      onChange={(e) => setItemMinWeightG(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-base"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-bold mb-1">
-                      Bước nhảy (gam) — {formatLang(Number.parseInt(itemStepG, 10) || 100)}
-                    </label>
-                    <input
-                      type="number"
-                      min={50}
-                      step={50}
-                      required
-                      value={itemStepG}
-                      onChange={(e) => setItemStepG(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-base"
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-bold mb-1">Giá bán (VNĐ / phần)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    required
-                    value={itemPrice}
-                    onChange={(e) => setItemPrice(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-base"
-                  />
-                </div>
-              )}
 
               <div className="sm:col-span-2">
                 <label className="block text-sm font-bold mb-1">Mô tả ngắn</label>

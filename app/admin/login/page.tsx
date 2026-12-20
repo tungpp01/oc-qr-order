@@ -13,7 +13,7 @@ function AdminLoginForm() {
   const nextPath = searchParams.get('next') || '/admin';
   const mockMode = isMockEnabled();
 
-  const [email, setEmail] = useState(mockMode ? 'admin@ocdem.vn' : '');
+  const [email, setEmail] = useState(mockMode ? 'admin@sangoc.vn' : '');
   const [password, setPassword] = useState(mockMode ? 'admin1234' : '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +40,7 @@ function AdminLoginForm() {
         <div className="bg-gradient-to-br from-brand-700 via-brand-600 to-amber-600 px-6 py-7 text-white">
           <div className="inline-flex items-center gap-2 bg-white/15 px-3 py-1 rounded-full text-xs font-bold mb-3">
             <Flame className="w-4 h-4 text-amber-200" />
-            <span>Ốc Đêm Sài Gòn • Quản trị</span>
+            <span>Sáng Ốc • Quản trị</span>
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight">Đăng nhập Admin</h1>
           <p className="text-sm text-brand-100 mt-1">
@@ -77,7 +77,7 @@ function AdminLoginForm() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@quanoctuoisong.vn"
+                placeholder="admin@sangoc.vn"
                 className="w-full h-12 pl-10 pr-3.5 rounded-xl border border-shell-border bg-shell-bg text-base text-shell-ink focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>

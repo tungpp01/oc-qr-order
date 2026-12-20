@@ -62,7 +62,7 @@ export async function signInAdmin(
   password: string
 ): Promise<{ session?: AdminAuthSession; error?: string }> {
   if (isMockEnabled()) {
-    const cleanEmail = email.trim() || 'admin@ocdem.vn';
+    const cleanEmail = email.trim() || 'admin@sangoc.vn';
     if (!password || password.length < 4) {
       return { error: 'Vui lòng nhập mật khẩu (tối thiểu 4 ký tự trong chế độ dev mock).' };
     }

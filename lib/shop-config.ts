@@ -1,5 +1,5 @@
 export const SHOP_NAME =
-  process.env.NEXT_PUBLIC_SHOP_NAME?.trim() || 'Ốc Đêm Sài Gòn';
+  process.env.NEXT_PUBLIC_SHOP_NAME?.trim() || 'Sáng Ốc';
 
 export const SHOP_SUBTITLE =
   process.env.NEXT_PUBLIC_SHOP_SUBTITLE?.trim() || 'Ốc tươi sống • Chế biến tại chỗ';

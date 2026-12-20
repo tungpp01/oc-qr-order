@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { QrCode, UtensilsCrossed, ArrowRight, Flame } from 'lucide-react';
 import { SEED_TABLES } from '@/lib/demo-store';
+import { SHOP_NAME, SHOP_SUBTITLE } from '@/lib/shop-config';
 
 export default function HomePage() {
   return (
@@ -9,10 +10,10 @@ export default function HomePage() {
         <div className="max-w-lg mx-auto">
           <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-sm px-3.5 py-1.5 rounded-full text-sm font-semibold mb-4">
             <Flame className="w-4 h-4 text-amber-200" />
-            <span>Ốc tươi sống • Chế biến tại chỗ</span>
+            <span>{SHOP_SUBTITLE}</span>
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight leading-tight">
-            Ốc Đêm Sài Gòn
+            {SHOP_NAME}
           </h1>
           <p className="mt-2 text-brand-50 text-base leading-relaxed">
             Quét mã QR tại bàn để xem thực đơn, chọn vị cay/sốt và theo dõi món lên bàn trực tiếp.

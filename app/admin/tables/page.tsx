@@ -572,7 +572,10 @@ export default function AdminTablesPage() {
       )}
 
       {/* Dedicated A4 Print Grid */}
-      <section className="hidden print:block">
+      <section className="hidden print:block space-y-3">
+        <div className="text-center border-b border-stone-300 pb-2">
+          <p className="text-lg font-extrabold text-stone-950">{SHOP_NAME} — Mã QR gọi món tại bàn</p>
+        </div>
         <div className="grid grid-cols-3 gap-4">
           {tables.map((table) => {
             const qrSrc = qrMap[table.id];
@@ -584,7 +587,7 @@ export default function AdminTablesPage() {
                 style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
                 className="border-2 border-stone-900 rounded-2xl p-3 flex flex-col items-center text-center bg-white"
               >
-                <p className="text-xs font-extrabold tracking-wider text-brand-700 uppercase">
+                <p className="text-sm font-extrabold tracking-wide text-brand-700">
                   {SHOP_NAME}
                 </p>
                 <p className="text-2xl font-black text-stone-950 mt-0.5">{label}</p>

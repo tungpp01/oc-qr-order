@@ -495,7 +495,7 @@ export function createDemoSupabaseClient(ctx: { token?: string | null; isAdmin?:
       async getUser() {
         if (ctx.isAdmin) {
           return {
-            data: { user: { id: 'demo-admin-id', email: 'admin@ocdem.vn', app_metadata: { role: 'admin' } } },
+            data: { user: { id: 'demo-admin-id', email: 'admin@sangoc.vn', app_metadata: { role: 'admin' } } },
             error: null,
           };
         }
