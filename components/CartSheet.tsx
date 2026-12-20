@@ -1,7 +1,7 @@
 'use client';
 
 import { Loader2, Minus, Plus, Send, Trash2, X, AlertCircle } from 'lucide-react';
-import { formatVND, getDishImage } from '@/lib/format';
+import { formatLang, formatVND, getDishImage } from '@/lib/format';
 import type { CartItem } from '@/lib/types';
 
 interface CartSheetProps {
@@ -32,7 +32,11 @@ export function CartSheet({
   if (!open) return null;
 
   const totalCount = items.reduce((sum, i) => sum + i.quantity, 0);
-  const totalPrice = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+  const totalPrice = items.reduce(
+    (sum, i) => sum + (i.weightG != null ? i.unitPrice : i.unitPrice * i.quantity),
+    0
+  );
+  const hasWeightItems = items.some((i) => i.weightG != null);
 
   return (
     <div
@@ -137,28 +141,35 @@ export function CartSheet({
                   )}
 
                   <div className="mt-2.5 flex items-center justify-between gap-2">
-                    <span className="text-base font-extrabold text-brand-700">
-                      Tạm tính: {formatVND(item.unitPrice * item.quantity)}
-                    </span>
+                    <div>
+                      <span className="text-base font-extrabold text-brand-700">
+                        Tạm tính: {formatVND(item.weightG != null ? item.unitPrice : item.unitPrice * item.quantity)}
+                      </span>
+                      {item.weightG != null && (
+                        <p className="text-[11px] font-semibold text-teal-700">
+                          Đặt {formatLang(item.weightG)} ({item.weightG}g) • Giá chính xác sau khi cân
+                        </p>
+                      )}
+                    </div>
 
-                    <div className="flex items-center bg-white border border-shell-border rounded-xl p-0.5">
+                    <div className="flex items-center bg-white border border-shell-border rounded-xl p-0.5 shrink-0">
                       <button
                         type="button"
                         disabled={submitting}
                         onClick={() => onUpdateQty(item.cartKey, -1)}
-                        aria-label="Giảm số lượng"
+                        aria-label={item.weightG != null ? 'Giảm khối lượng' : 'Giảm số lượng'}
                         className="w-8 h-8 rounded-lg flex items-center justify-center text-shell-ink hover:bg-shell-bg"
                       >
                         <Minus className="w-4 h-4" />
                       </button>
-                      <span className="w-8 text-center text-sm font-extrabold">
-                        {item.quantity}
+                      <span className="min-w-[44px] px-1 text-center text-xs sm:text-sm font-extrabold">
+                        {item.weightG != null ? formatLang(item.weightG) : item.quantity}
                       </span>
                       <button
                         type="button"
                         disabled={submitting}
                         onClick={() => onUpdateQty(item.cartKey, 1)}
-                        aria-label="Tăng số lượng"
+                        aria-label={item.weightG != null ? 'Tăng khối lượng' : 'Tăng số lượng'}
                         className="w-8 h-8 rounded-lg flex items-center justify-center text-shell-ink hover:bg-shell-bg"
                       >
                         <Plus className="w-4 h-4" />
@@ -175,7 +186,11 @@ export function CartSheet({
         {items.length > 0 && (
           <div className="border-t border-shell-border bg-white px-5 pt-4 pb-safe space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-base font-semibold text-shell-muted">Tạm tính (giá cuối tính theo máy chủ)</span>
+              <span className="text-sm sm:text-base font-semibold text-shell-muted">
+                {hasWeightItems
+                  ? 'Tạm tính (món theo cân tính chính xác sau khi cân)'
+                  : 'Tạm tính (giá cuối tính theo máy chủ)'}
+              </span>
               <span className="text-2xl font-extrabold text-brand-700">
                 {formatVND(totalPrice)}
               </span>

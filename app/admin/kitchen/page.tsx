@@ -12,6 +12,7 @@ import {
   PlayCircle,
   Receipt,
   RefreshCw,
+  Scale,
   Volume2,
   VolumeX,
   X,
@@ -25,6 +26,7 @@ import {
   fetchShopSettings,
   isMockEnabled,
   updateAdminSettings,
+  updateOrderItemWeight,
   updateOrderStatus,
 } from '@/lib/api-client';
 import { getBrowserSupabaseAuthClient } from '@/lib/admin-auth';
@@ -33,8 +35,10 @@ import {
   formatElapsedMinutes,
   formatTime,
   formatVND,
+  formatWeightDiff,
+  formatWeightDisplay,
 } from '@/lib/format';
-import type { OrderRecord, OrderStatus, TableRequestRecord } from '@/lib/types';
+import type { OrderItemRecord, OrderRecord, OrderStatus, TableRequestRecord } from '@/lib/types';
 
 function playKitchenChime() {
   try {
@@ -75,6 +79,9 @@ export default function AdminKitchenPage() {
   const [orderingEnabled, setOrderingEnabled] = useState(true);
   const [togglingOrdering, setTogglingOrdering] = useState(false);
   const [cancelModal, setCancelModal] = useState<{ orderId: string; tableNumber: number; reason: string } | null>(null);
+  const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [weightUnits, setWeightUnits] = useState<Record<string, 'g' | 'lang'>>({});
+  const [savingWeightId, setSavingWeightId] = useState<string | null>(null);
   const [realtimeLive, setRealtimeLive] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
 
@@ -199,6 +206,103 @@ export default function AdminKitchenPage() {
     await handleTransitionOrder(id, 'cancelled', trimmed);
   };
 
+  const handleSaveWeight = async (oi: OrderItemRecord) => {
+    if (!oi.id) return;
+    const unit = weightUnits[oi.id] ?? 'g';
+    const raw = (weightInputs[oi.id] ?? '').trim().replace(',', '.');
+    const parsed = Number(raw);
+    const grams = unit === 'lang' ? Math.round(parsed * 100) : Math.round(parsed);
+    if (!Number.isFinite(grams) || grams <= 0) {
+      setError('Vui lòng nhập khối lượng thực tế lớn hơn 0.');
+      return;
+    }
+    setSavingWeightId(oi.id);
+    setError(null);
+    try {
+      await updateOrderItemWeight(session.accessToken, oi.id, grams);
+      await loadKitchenData(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể lưu khối lượng thực tế.');
+    } finally {
+      setSavingWeightId(null);
+    }
+  };
+
+  const renderWeightBox = (oi: OrderItemRecord) => {
+    const orderedG = oi.ordered_weight_g ?? oi.weight_g ?? null;
+    if (orderedG == null || !oi.id) return null;
+    const itemId = oi.id;
+    const unit = weightUnits[itemId] ?? 'g';
+    const defaultVal =
+      oi.actual_weight_g != null
+        ? unit === 'lang'
+          ? String(oi.actual_weight_g / 100)
+          : String(oi.actual_weight_g)
+        : unit === 'lang'
+          ? String(orderedG / 100)
+          : String(orderedG);
+    const inputVal = weightInputs[itemId] ?? defaultVal;
+    const isSaving = savingWeightId === itemId;
+
+    return (
+      <div className="mt-2 rounded-xl border border-teal-200 bg-teal-50/70 p-2.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-bold">
+          <span className="inline-flex items-center gap-1 text-teal-900">
+            <Scale className="w-3.5 h-3.5" />
+            Khách gọi: {formatWeightDisplay(orderedG)}
+          </span>
+          {oi.actual_weight_g != null ? (
+            <span className="text-herb-700 bg-white border border-teal-200 px-2 py-0.5 rounded-full">
+              Đã cân: {oi.actual_weight_g}g ({formatWeightDiff(orderedG, oi.actual_weight_g)})
+            </span>
+          ) : (
+            <span className="text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
+              Chưa cân • Tạm tính
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <input
+            type="number"
+            min={1}
+            step={unit === 'lang' ? 0.1 : 10}
+            value={inputVal}
+            onChange={(e) =>
+              setWeightInputs((prev) => ({ ...prev, [itemId]: e.target.value }))
+            }
+            aria-label={`Khối lượng thực tế ${oi.menu_items?.name ?? ''}`}
+            className="w-24 h-9 px-2.5 rounded-lg border border-stone-300 bg-white text-sm font-extrabold text-stone-900"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const nextUnit = unit === 'g' ? 'lang' : 'g';
+              setWeightUnits((prev) => ({ ...prev, [itemId]: nextUnit }));
+              const num = Number((weightInputs[itemId] ?? defaultVal).replace(',', '.'));
+              if (Number.isFinite(num) && num > 0) {
+                const converted =
+                  nextUnit === 'lang' ? String(Math.round(num) / 100) : String(Math.round(num * 100));
+                setWeightInputs((prev) => ({ ...prev, [itemId]: converted }));
+              }
+            }}
+            className="h-9 px-2.5 rounded-lg bg-white border border-stone-300 text-xs font-extrabold text-stone-700 hover:bg-stone-100"
+          >
+            {unit === 'g' ? 'gam (g)' : 'lạng'}
+          </button>
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => handleSaveWeight(oi)}
+            className="h-9 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold disabled:opacity-50 transition"
+          >
+            {isSaving ? 'Đang lưu...' : 'Lưu cân'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const handleCompleteRequest = async (requestId: string) => {
     setBusyId(requestId);
     setError(null);
@@ -273,8 +377,10 @@ export default function AdminKitchenPage() {
                 className="pb-3 border-b border-stone-200 last:border-b-0 last:pb-0"
               >
                 <div className="flex items-start gap-2.5">
-                  <span className="min-w-9 h-9 px-2 rounded-xl bg-stone-900 text-white text-xl font-extrabold flex items-center justify-center shrink-0">
-                    {oi.quantity}×
+                  <span className="min-w-9 h-9 px-2 rounded-xl bg-stone-900 text-white text-lg font-extrabold flex items-center justify-center shrink-0">
+                    {(oi.ordered_weight_g ?? oi.weight_g) != null
+                      ? `${oi.actual_weight_g ?? oi.ordered_weight_g ?? oi.weight_g}g`
+                      : `${oi.quantity}×`}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-xl font-extrabold text-stone-900 leading-snug">
@@ -297,6 +403,7 @@ export default function AdminKitchenPage() {
                         Ghi chú: {oi.note}
                       </p>
                     )}
+                    {renderWeightBox(oi)}
                   </div>
                 </div>
               </div>
@@ -571,33 +678,70 @@ export default function AdminKitchenPage() {
               servedOrders.map((order) => {
                 const isBusy = busyId === order.id;
                 const canPay = VALID_NEXT_ORDER_STATUSES[order.status].includes('paid');
+                const weightItems = (order.order_items ?? []).filter(
+                  (oi) => (oi.ordered_weight_g ?? oi.weight_g) != null
+                );
+                const unweighedCount = weightItems.filter((oi) => oi.actual_weight_g == null).length;
+
                 return (
                   <article
                     key={order.id}
-                    className="bg-white rounded-2xl border-2 border-stone-300 p-4 shadow-sm flex items-center justify-between gap-3"
+                    className="bg-white rounded-2xl border-2 border-stone-300 p-4 shadow-sm space-y-3"
                   >
-                    <div className="min-w-0">
-                      <p className="text-xl font-extrabold text-stone-900">
-                        Bàn {String(order.tables?.table_number ?? '?').padStart(2, '0')}
-                      </p>
-                      <p className="text-sm font-bold text-brand-700 mt-0.5">
-                        {formatVND(order.total_amount ?? 0)} •{' '}
-                        {(order.order_items ?? []).reduce((s, i) => s + i.quantity, 0)} món
-                      </p>
-                      <p className="text-xs text-stone-500 mt-0.5">
-                        Lúc {formatTime(order.created_at)}
-                      </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xl font-extrabold text-stone-900">
+                          Bàn {String(order.tables?.table_number ?? '?').padStart(2, '0')}
+                        </p>
+                        <p className="text-sm font-bold text-brand-700 mt-0.5">
+                          {unweighedCount > 0 ? 'Tạm tính: ' : ''}
+                          {formatVND(order.total_amount ?? 0)} •{' '}
+                          {(order.order_items ?? []).reduce((s, i) => s + i.quantity, 0)} món
+                        </p>
+                        <p className="text-xs text-stone-500 mt-0.5">
+                          Lúc {formatTime(order.created_at)}
+                        </p>
+                      </div>
+                      {canPay && (
+                        <button
+                          type="button"
+                          disabled={isBusy || unweighedCount > 0}
+                          title={
+                            unweighedCount > 0
+                              ? `Còn ${unweighedCount} món theo cân chưa nhập khối lượng thực tế`
+                              : undefined
+                          }
+                          onClick={() => handleTransitionOrder(order.id, 'paid')}
+                          className="h-12 px-4 rounded-xl bg-herb-700 hover:bg-herb-600 text-white font-extrabold text-sm inline-flex items-center gap-1.5 shrink-0 disabled:bg-stone-300 disabled:text-stone-600 disabled:cursor-not-allowed transition"
+                        >
+                          <Receipt className="w-4 h-4" />
+                          <span>Đã thanh toán</span>
+                        </button>
+                      )}
                     </div>
-                    {canPay && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleTransitionOrder(order.id, 'paid')}
-                        className="h-12 px-4 rounded-xl bg-herb-700 hover:bg-herb-600 text-white font-extrabold text-sm inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition"
-                      >
-                        <Receipt className="w-4 h-4" />
-                        <span>Đã thanh toán</span>
-                      </button>
+
+                    {unweighedCount > 0 && (
+                      <p className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-xl px-3 py-2">
+                        Chưa thể thanh toán: còn {unweighedCount} món theo cân chưa nhập khối lượng thực tế bên dưới.
+                      </p>
+                    )}
+
+                    {weightItems.length > 0 && (
+                      <div className="space-y-2 pt-1 border-t border-stone-200">
+                        {weightItems.map((oi, idx) => (
+                          <div key={oi.id ?? `${order.id}-w-${idx}`}>
+                            <p className="text-sm font-extrabold text-stone-900">
+                              {oi.menu_items?.name ?? 'Món theo cân'}
+                              {oi.line_total != null && (
+                                <span className="ml-2 text-brand-700">
+                                  {formatVND(oi.line_total)}
+                                </span>
+                              )}
+                            </p>
+                            {renderWeightBox(oi)}
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </article>
                 );

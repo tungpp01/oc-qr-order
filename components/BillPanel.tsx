@@ -1,7 +1,7 @@
 'use client';
 
 import { Receipt, RefreshCw, UtensilsCrossed } from 'lucide-react';
-import { ORDER_STATUS_META, formatTime, formatVND } from '@/lib/format';
+import { ORDER_STATUS_META, formatTime, formatVND, formatWeightDisplay } from '@/lib/format';
 import type { TableBillRecord } from '@/lib/types';
 
 interface BillPanelProps {
@@ -21,6 +21,9 @@ export function BillPanel({
 }: BillPanelProps) {
   const orders = bill?.orders ?? [];
   const grandTotal = bill?.grand_total ?? 0;
+  const isBillEstimated =
+    Boolean(bill?.is_estimated) ||
+    orders.some((o) => o.is_estimated || (o.order_items ?? []).some((oi) => oi.is_estimated));
 
   return (
     <div className="space-y-4">
@@ -81,30 +84,57 @@ export function BillPanel({
                   </div>
 
                   <div className="px-4 py-2.5 divide-y divide-shell-border/60">
-                    {(order.order_items ?? []).map((oi, itemIdx) => (
-                      <div
-                        key={oi.id ?? `${order.id}-${itemIdx}`}
-                        className="py-2 flex items-start justify-between gap-3 text-sm"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-bold text-shell-ink">
-                            <span className="text-brand-700 mr-1">{oi.quantity}×</span>
-                            {oi.menu_items?.name ?? 'Món ăn'}
-                          </p>
-                          {oi.unit_price != null && (
-                            <p className="text-xs text-shell-muted">
-                              {formatVND(oi.unit_price)}
-                              {oi.options_price != null && oi.options_price !== 0
-                                ? ` + ${formatVND(oi.options_price)}`
-                                : ''}
+                    {(order.order_items ?? []).map((oi, itemIdx) => {
+                      const orderedWeightG = oi.ordered_weight_g ?? oi.weight_g ?? null;
+                      const actualWeightG = oi.actual_weight_g ?? null;
+                      const isWeight = orderedWeightG != null;
+                      const isEst = Boolean(oi.is_estimated);
+                      return (
+                        <div
+                          key={oi.id ?? `${order.id}-${itemIdx}`}
+                          className="py-2 flex items-start justify-between gap-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-shell-ink">
+                              {!isWeight && <span className="text-brand-700 mr-1">{oi.quantity}×</span>}
+                              {oi.menu_items?.name ?? 'Món ăn'}
                             </p>
-                          )}
+                            {isWeight && (
+                              <p className="text-xs font-bold mt-0.5">
+                                {actualWeightG != null ? (
+                                  <span className="text-teal-700">
+                                    Đã cân: {formatWeightDisplay(actualWeightG)}
+                                  </span>
+                                ) : (
+                                  <span className="text-amber-800">
+                                    Đặt {formatWeightDisplay(orderedWeightG)} • Tạm tính
+                                  </span>
+                                )}
+                              </p>
+                            )}
+                            {oi.unit_price != null && (
+                              <p className="text-xs text-shell-muted">
+                                {formatVND(oi.unit_price)}
+                                {isWeight ? '/kg' : ''}
+                                {oi.options_price != null && oi.options_price !== 0
+                                  ? ` + ${formatVND(oi.options_price)}`
+                                  : ''}
+                              </p>
+                            )}
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className="font-extrabold text-shell-ink">
+                              {oi.line_total != null ? formatVND(oi.line_total) : '—'}
+                            </span>
+                            {isEst && (
+                              <span className="block text-[11px] font-bold text-amber-700">
+                                Tạm tính
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <span className="font-extrabold text-shell-ink shrink-0">
-                          {oi.line_total != null ? formatVND(oi.line_total) : '—'}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div className="px-4 py-2.5 bg-shell-bg/50 border-t border-shell-border flex items-center justify-between text-sm">
@@ -120,9 +150,16 @@ export function BillPanel({
 
           <div className="bg-gradient-to-br from-stone-900 to-stone-800 text-white rounded-2xl p-5 shadow-soft space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-base font-semibold text-stone-300">
-                Tổng cộng ({orders.length} đợt)
-              </span>
+              <div>
+                <span className="text-base font-semibold text-stone-300">
+                  {isBillEstimated ? 'Tổng tạm tính' : 'Tổng cộng'} ({orders.length} đợt)
+                </span>
+                {isBillEstimated && (
+                  <p className="text-xs text-amber-200/90 mt-0.5">
+                    Còn món theo cân chưa nhập cân thực tế
+                  </p>
+                )}
+              </div>
               <span className="text-3xl font-extrabold text-amber-300 tracking-tight">
                 {formatVND(grandTotal)}
               </span>

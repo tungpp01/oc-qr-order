@@ -33,7 +33,7 @@ import {
   fetchTableInfo,
   isMockEnabled,
 } from '@/lib/api-client';
-import { formatTime } from '@/lib/format';
+import { calcWeightLineTotal, formatLang, formatTime } from '@/lib/format';
 import { SHOP_NAME } from '@/lib/shop-config';
 import { createTableBrowserClient } from '@/lib/supabase/client';
 import type {
@@ -287,7 +287,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
 
   const cartTotalCount = useMemo(() => cart.reduce((s, i) => s + i.quantity, 0), [cart]);
   const cartTotalPrice = useMemo(
-    () => cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0),
+    () => cart.reduce((s, i) => s + (i.weightG != null ? i.unitPrice : i.unitPrice * i.quantity), 0),
     [cart]
   );
 
@@ -341,36 +341,76 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
   const handleAddToCart = (payload: {
     menuItem: MenuItem;
     quantity: number;
+    weightG?: number;
     selectedOptionIds: string[];
     selectedOptions: SelectedOption[];
     note: string;
     unitPrice: number;
+    optionsPrice: number;
   }) => {
     const optSignature = [...payload.selectedOptionIds].sort().join('|');
+    const isWeight = payload.weightG != null;
     const cartKey = `${payload.menuItem.id}__${optSignature}__${payload.note.toLowerCase()}`;
 
     setCart((prev) => {
       const existingIdx = prev.findIndex((i) => i.cartKey === cartKey);
       if (existingIdx >= 0) {
         const next = [...prev];
-        next[existingIdx] = {
-          ...next[existingIdx],
-          quantity: Math.min(99, next[existingIdx].quantity + payload.quantity),
-        };
+        const curr = next[existingIdx];
+        if (isWeight && curr.weightG != null) {
+          const nextWeightG = Math.min(10000, curr.weightG + (payload.weightG ?? 0));
+          next[existingIdx] = {
+            ...curr,
+            weightG: nextWeightG,
+            unitPrice: calcWeightLineTotal(
+              curr.menuItem.price_per_kg ?? 0,
+              nextWeightG,
+              curr.optionsPrice ?? 0
+            ),
+          };
+        } else {
+          next[existingIdx] = {
+            ...curr,
+            quantity: Math.min(99, curr.quantity + payload.quantity),
+          };
+        }
         return next;
       }
       return [...prev, { cartKey, ...payload }];
     });
 
-    showToast(`Đã thêm ${payload.quantity}x ${payload.menuItem.name}`);
+    showToast(
+      isWeight && payload.weightG != null
+        ? `Đã thêm ${formatLang(payload.weightG)} ${payload.menuItem.name}`
+        : `Đã thêm ${payload.quantity}x ${payload.menuItem.name}`
+    );
   };
 
   const handleUpdateCartQty = (cartKey: string, delta: number) => {
     setCart((prev) =>
       prev
-        .map((item) =>
-          item.cartKey === cartKey ? { ...item, quantity: item.quantity + delta } : item
-        )
+        .map((item) => {
+          if (item.cartKey !== cartKey) return item;
+          if (item.weightG != null) {
+            const stepG = item.menuItem.step_g ?? 100;
+            const minG = item.menuItem.min_weight_g ?? 100;
+            const nextWeightG = item.weightG + delta * stepG;
+            if (nextWeightG < minG) {
+              return { ...item, quantity: 0 };
+            }
+            const clamped = Math.min(10000, nextWeightG);
+            return {
+              ...item,
+              weightG: clamped,
+              unitPrice: calcWeightLineTotal(
+                item.menuItem.price_per_kg ?? 0,
+                clamped,
+                item.optionsPrice ?? 0
+              ),
+            };
+          }
+          return { ...item, quantity: item.quantity + delta };
+        })
         .filter((item) => item.quantity > 0)
     );
   };
@@ -400,12 +440,21 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
     try {
       await createGuestOrder(
         token,
-        cart.map((item) => ({
-          menuItemId: item.menuItem.id,
-          quantity: item.quantity,
-          selectedOptionIds: item.selectedOptionIds,
-          note: item.note,
-        })),
+        cart.map((item) =>
+          item.weightG != null
+            ? {
+                menuItemId: item.menuItem.id,
+                weight_g: item.weightG,
+                selectedOptionIds: item.selectedOptionIds,
+                note: item.note,
+              }
+            : {
+                menuItemId: item.menuItem.id,
+                quantity: item.quantity,
+                selectedOptionIds: item.selectedOptionIds,
+                note: item.note,
+              }
+        ),
         idempotencyKeyRef.current
       );
 

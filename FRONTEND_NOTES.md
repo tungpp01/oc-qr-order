@@ -99,3 +99,15 @@
   6. **Đóng bàn tại `/admin/tables`**: ĐẠT — bấm `"Đóng bàn"` sau khi các đơn đã `paid`/`cancelled` đóng phiên thành công (`200`), badge quay về `"Đang đóng"`, hỗ trợ modal ép đóng kèm lý do khi còn đơn chưa thanh toán.
 - **Sửa nhanh UI sau kiểm thử**:
   - Thu gọn padding/breakpoint thanh điều hướng trên `components/AdminGuard.tsx` để đủ 5 mục (`Tổng quan`, `Bếp`, `Thực đơn`, `Bàn & Mã QR`, `Báo cáo`) không bị khuất trên màn hình `1015px`/tablet.
+
+## 8. Kết quả kiểm thử Món bán theo cân (Mục 7 & Mục 8)
+- **Kiểm tra tĩnh & Build**:
+  - `npx tsc --noEmit`: **0 lỗi**.
+  - `npm test`: **33/33 unit test passed** + **12/12 integration test Supabase thật passed**.
+  - `npm run build`: **thành công** (bao gồm route `PATCH /api/admin/order-items/[orderItemId]/weight`).
+- **Kiểm thử luồng đầu cuối trên Supabase dev thật (`NEXT_PUBLIC_USE_MOCK=false`, `http://localhost:3009`)**:
+  1. **Cấu hình món theo cân tại `/admin/menu`**: ĐẠT — hiển thị `420.000đ/kg (42.000đ/lạng)`, `"Bán theo cân • Tối thiểu 2 lạng • Bước 1 lạng"`; modal sửa/thêm có chọn loại bán (`Theo phần` / `Theo cân`), `Giá mỗi kg`, `Tối thiểu (gam)`, `Bước nhảy (gam)`.
+  2. **Thẻ món, hộp chọn lạng & giỏ hàng tại `/b/[token]`**: ĐẠT — thẻ món hiện giá/kg & giá/lạng; hộp chọn món dùng bộ chọn `-`/`+` theo bước `step_g` kèm dòng `"Giá chính xác sau khi cân"`; đặt `3 lạng (300g)` `Ốc hương xào bơ tỏi` (`126.000đ`) + `1× Bia Tiger lon` (`25.000đ`) hiển thị đúng nhãn `"Tạm tính"` trên giỏ hàng, trang đơn đặt và hóa đơn.
+  3. **Nhập cân thực tế & khóa thanh toán tại `/admin/kitchen`**: ĐẠT — ở cột `"Chờ thanh toán"`, nút `"Đã thanh toán"` bị khóa (`disabled`) kèm cảnh báo khi còn món chưa cân; nhập `340g` và bấm `"Lưu cân"` cập nhật ngay `"Đã cân: 340g (+40g (+0.4 lạng))"`, giá dòng thành `143.000đ` (làm tròn 1.000đ), tổng đơn `168.000đ`, mở khóa nút `"Đã thanh toán"` và chuyển sang `paid` thành công.
+  4. **Hóa đơn khách (`/b/[token]/bill`) & Báo cáo (`/admin/reports`)**: ĐẠT — hóa đơn cập nhật `"Đã cân: 3.4 lạng (340g)"`, `143.000đ` và bỏ nhãn `"Tạm tính"`; báo cáo ngày cộng đúng `168.000đ` và hiển thị `0.34 kg` ở Top 10 món bán chạy.
+  5. **Đóng bàn tại `/admin/tables`**: ĐẠT — đóng bàn bình thường (`200`) sau khi đơn đã `paid`.

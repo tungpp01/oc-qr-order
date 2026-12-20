@@ -1,5 +1,7 @@
 export type OrderStatus = 'new' | 'preparing' | 'served' | 'paid' | 'cancelled';
 
+export type SaleUnit = 'portion' | 'weight';
+
 export type OptionGroup = 'spice' | 'sauce' | 'preparation';
 
 export type TableRequestType = 'call_staff' | 'request_payment';
@@ -48,6 +50,10 @@ export interface MenuItem {
   name: string;
   description: string;
   price: number;
+  sale_unit?: SaleUnit;
+  price_per_kg?: number | null;
+  min_weight_g?: number;
+  step_g?: number;
   image_url: string | null;
   is_available: boolean;
   created_at?: string;
@@ -74,24 +80,33 @@ export interface CartItem {
   cartKey: string;
   menuItem: MenuItem;
   quantity: number;
+  /** Weight in integer grams when menuItem.sale_unit === 'weight' */
+  weightG?: number;
   /** Real DB item_option UUIDs sent in POST /api/orders -> selectedOptionIds */
   selectedOptionIds: string[];
   /** Display options (including fallback spice preference if item has no DB spice option) */
   selectedOptions: SelectedOption[];
   note: string;
+  /** For portion items: unit price incl. options. For weight items: estimated line total. */
   unitPrice: number;
+  /** Fixed option fees per line */
+  optionsPrice?: number;
 }
 
 export interface OrderItemRecord {
   id?: string;
   menu_item_id?: string;
   quantity: number;
+  weight_g?: number | null;
+  ordered_weight_g?: number | null;
+  actual_weight_g?: number | null;
+  is_estimated?: boolean;
   selected_options: SelectedOption[];
   note: string;
   unit_price?: number | null;
   options_price?: number | null;
   line_total?: number | null;
-  menu_items?: { name: string } | null;
+  menu_items?: { name: string; sale_unit?: SaleUnit } | null;
 }
 
 export interface OrderRecord {
@@ -101,6 +116,7 @@ export interface OrderRecord {
   status: OrderStatus;
   cancel_reason?: string;
   total_amount?: number | null;
+  is_estimated?: boolean;
   created_at: string;
   updated_at: string;
   tables?: { table_number: number } | null;
@@ -114,6 +130,7 @@ export interface TableBillRecord {
   opened_at: string | null;
   orders: OrderRecord[];
   grand_total: number;
+  is_estimated?: boolean;
 }
 
 export interface ShopSettings {
@@ -131,7 +148,10 @@ export interface DailyReport {
   top_items: Array<{
     menu_item_id: string;
     name: string;
+    sale_unit?: SaleUnit;
     quantity: number;
+    total_weight_g?: number;
+    total_weight_kg?: number;
     revenue: number;
   }>;
   hourly_revenue: Array<{

@@ -122,7 +122,13 @@ export async function fetchGuestOrders(token: string): Promise<OrderRecord[]> {
 
 export async function createGuestOrder(
   token: string,
-  items: { menuItemId: string; quantity: number; selectedOptionIds: string[]; note: string }[],
+  items: {
+    menuItemId: string;
+    quantity?: number;
+    weight_g?: number;
+    selectedOptionIds: string[];
+    note: string;
+  }[],
   idempotencyKey?: string
 ): Promise<{ id: string; status: OrderStatus; total_amount?: number }> {
   if (isMockEnabled()) {
@@ -338,6 +344,29 @@ export async function fetchAdminDailyReport(
   return parseJsonOrThrow<DailyReport>(res);
 }
 
+export async function updateOrderItemWeight(
+  accessToken: string,
+  orderItemId: string,
+  actualWeightG: number
+): Promise<{
+  order_item: {
+    id: string;
+    order_id: string;
+    ordered_weight_g: number;
+    actual_weight_g: number;
+    is_estimated: boolean;
+    line_total: number;
+  };
+  order: { id: string; status: OrderStatus; total_amount: number };
+}> {
+  const res = await fetch(`/api/admin/order-items/${encodeURIComponent(orderItemId)}/weight`, {
+    method: 'PATCH',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify({ actual_weight_g: actualWeightG }),
+  });
+  return parseJsonOrThrow(res);
+}
+
 export async function fetchAdminTableRequests(
   accessToken: string,
   status: 'open' | 'done' = 'open'
@@ -475,6 +504,10 @@ export async function createAdminMenuItem(
     name: string;
     description: string;
     price: number;
+    sale_unit?: 'portion' | 'weight';
+    price_per_kg?: number | null;
+    min_weight_g?: number;
+    step_g?: number;
     image_url: string | null;
     is_available: boolean;
   }
@@ -501,6 +534,10 @@ export async function updateAdminMenuItem(
     name: string;
     description: string;
     price: number;
+    sale_unit: 'portion' | 'weight';
+    price_per_kg: number | null;
+    min_weight_g: number;
+    step_g: number;
     image_url: string | null;
     is_available: boolean;
   }>

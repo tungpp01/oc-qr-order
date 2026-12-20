@@ -16,6 +16,7 @@ import {
   ORDER_STATUS_META,
   formatTime,
   formatVND,
+  formatWeightDisplay,
   getDishImage,
 } from '@/lib/format';
 import type { MenuItem, OrderItemRecord, OrderRecord } from '@/lib/types';
@@ -86,6 +87,10 @@ export function OrderStatusPanel({
     }
   }
 
+  const hasAnyEstimated = activeOrders.some(
+    (o) => o.is_estimated || (o.order_items ?? []).some((oi) => oi.is_estimated)
+  );
+
   const totalDishes = activeOrders.reduce(
     (sum, o) => sum + (o.order_items ?? []).reduce((s, i) => s + i.quantity, 0),
     0
@@ -132,11 +137,16 @@ export function OrderStatusPanel({
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-stone-300 text-sm font-medium">
-                Tổng tiền bàn ({totalDishes} món)
+                {hasAnyEstimated ? 'Tạm tính tiền bàn' : 'Tổng tiền bàn'} ({totalDishes} món)
               </p>
               <p className="text-3xl font-extrabold tracking-tight mt-1 text-amber-300">
                 {hasAnySnapshotTotal ? formatVND(tableTotal) : '—'}
               </p>
+              {hasAnyEstimated && (
+                <p className="text-xs text-amber-200/90 mt-0.5">
+                  Còn món theo cân chưa cân thực tế
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -251,6 +261,11 @@ export function OrderStatusPanel({
                     const lineTotal = getOrderItemSnapshotTotal(oi);
                     const opts = Array.isArray(oi.selected_options) ? oi.selected_options : [];
 
+                    const orderedWeightG = oi.ordered_weight_g ?? oi.weight_g ?? null;
+                    const actualWeightG = oi.actual_weight_g ?? null;
+                    const isWeightItem = orderedWeightG != null;
+                    const isLineEstimated = Boolean(oi.is_estimated);
+
                     return (
                       <div key={oi.id ?? `${order.id}-${itemIdx}`} className="py-2.5 flex items-start gap-3">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -265,18 +280,41 @@ export function OrderStatusPanel({
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
                             <p className="text-base font-bold text-shell-ink leading-snug">
-                              <span className="text-brand-700 mr-1.5">{oi.quantity}x</span>
+                              {!isWeightItem && (
+                                <span className="text-brand-700 mr-1.5">{oi.quantity}x</span>
+                              )}
                               {dishName}
                             </p>
                             {lineTotal != null && (
-                              <span className="text-sm font-bold text-shell-ink shrink-0">
-                                {formatVND(lineTotal)}
-                              </span>
+                              <div className="text-right shrink-0">
+                                <span className="text-sm font-bold text-shell-ink">
+                                  {formatVND(lineTotal)}
+                                </span>
+                                {isLineEstimated && (
+                                  <span className="block text-[11px] font-bold text-amber-700">
+                                    Tạm tính
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </div>
+                          {isWeightItem && (
+                            <p className="text-xs font-bold mt-0.5">
+                              {actualWeightG != null ? (
+                                <span className="text-teal-700">
+                                  Đã cân: {formatWeightDisplay(actualWeightG)}
+                                </span>
+                              ) : (
+                                <span className="text-amber-800">
+                                  Đặt {formatWeightDisplay(orderedWeightG)} • Chờ cân thực tế
+                                </span>
+                              )}
+                            </p>
+                          )}
                           {oi.unit_price != null && (
                             <p className="text-xs text-shell-muted mt-0.5">
                               Đơn giá: {formatVND(oi.unit_price)}
+                              {isWeightItem ? '/kg' : ''}
                               {oi.options_price != null && oi.options_price !== 0
                                 ? ` (+${formatVND(oi.options_price)})`
                                 : ''}

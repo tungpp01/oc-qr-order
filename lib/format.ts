@@ -4,6 +4,32 @@ export function formatVND(amount: number): string {
   return new Intl.NumberFormat('vi-VN').format(Math.max(0, Math.round(amount))) + 'đ';
 }
 
+export function calcWeightLineTotal(pricePerKg: number, weightG: number, optionsPrice = 0): number {
+  return Math.round((pricePerKg * weightG) / 1_000_000) * 1000 + optionsPrice;
+}
+
+export function formatLang(grams: number): string {
+  const lang = grams / 100;
+  const formatted = Number.isInteger(lang) ? String(lang) : lang.toFixed(1).replace(/\.0$/, '');
+  return `${formatted} lạng`;
+}
+
+export function formatWeightDisplay(grams: number): string {
+  if (grams >= 1000) {
+    const kg = (grams / 1000).toFixed(2).replace(/\.?0+$/, '');
+    return `${kg} kg (${grams}g)`;
+  }
+  return `${formatLang(grams)} (${grams}g)`;
+}
+
+export function formatWeightDiff(orderedG: number, actualG: number): string {
+  const diff = actualG - orderedG;
+  if (diff === 0) return 'Đúng lượng gọi (0g)';
+  const sign = diff > 0 ? '+' : '';
+  const langDiff = (diff / 100).toFixed(1).replace(/\.0$/, '');
+  return `${sign}${diff}g (${sign}${langDiff} lạng)`;
+}
+
 export function isValidUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
@@ -114,6 +140,15 @@ export function mapApiErrorToVietnamese(status: number, rawMessage?: string): st
   }
   if (status === 409 && msg.includes('only new orders')) {
     return 'Đơn đã được bếp tiếp nhận nên không thể tự hủy. Vui lòng gọi nhân viên hỗ trợ.';
+  }
+  if (status === 409 && msg.includes('not weighed')) {
+    return 'Không thể thanh toán vì còn món bán theo cân chưa nhập khối lượng thực tế.';
+  }
+  if (status === 409 && msg.includes('paid or cancelled')) {
+    return 'Không thể cập nhật cân nặng cho đơn đã thanh toán hoặc đã hủy.';
+  }
+  if (msg.includes('weight_g must be')) {
+    return `Khối lượng đặt không hợp lệ: ${cleanRaw}`;
   }
   if (status === 409 && msg.includes('open orders')) {
     return 'Bàn vẫn còn đơn chưa thanh toán/hủy. Vui lòng thanh toán hết hoặc ép đóng bàn kèm lý do.';
