@@ -18,6 +18,7 @@ let createdOrderIds: string[] = [];
 let createdSessionIds: string[] = [];
 let createdTableIds: string[] = [];
 let createdRequestIds: string[] = [];
+let createdBillIds: string[] = [];
 
 function tableClient(token: string, key = serviceKey!) {
   return createClient(url!, key, { global: { headers: { 'x-table-token': token } } });
@@ -161,5 +162,106 @@ run('Supabase integration', () => {
     await openSession(rateTable.id);
     for (let index = 0; index < 10; index += 1) expect((await createOrder(rateTable.token)).error).toBeNull();
     expect((await createOrder(rateTable.token)).error?.message).toContain('rate limit exceeded');
+  });
+  it('handles Round 5 bills: unfinished guard, discount + service fee, RLS isolation, void, pay, and paid immutability', async () => {
+    const { data: billTable, error: btErr } = await service
+      .from('tables')
+      .insert({ table_number: 950000 + (Date.now() % 10000) })
+      .select()
+      .single();
+    if (btErr) throw btErr;
+    createdTableIds.push(billTable.id);
+    const sess = await openSession(billTable.id);
+
+    // Save original service_fee_percent and set to 10% for calculation verification
+    const { data: origSettings } = await service.from('settings').select('service_fee_percent').eq('id', 1).single();
+    await service.from('settings').update({ service_fee_percent: 10 }).eq('id', 1);
+
+    try {
+      // Order 2x itemId (12,345 each -> subtotal = 24,690)
+      const { data: ord, error: oErr } = await createOrder(billTable.token, [{ menuItemId: itemId, quantity: 2 }]);
+      expect(oErr).toBeNull();
+
+      // 1) Finalize blocked while order is still 'new'
+      const { error: blockedErr } = await service.rpc('finalize_session_bill', {
+        p_session_id: sess.id,
+        p_discount_amount: 0,
+        p_discount_reason: '',
+        p_force: false,
+        p_force_reason: '',
+      });
+      expect(blockedErr?.message).toContain('still new or preparing');
+
+      // Advance order to 'served'
+      expect((await service.from('orders').update({ status: 'preparing' }).eq('id', ord.id)).error).toBeNull();
+      expect((await service.from('orders').update({ status: 'served' }).eq('id', ord.id)).error).toBeNull();
+
+      // 2) Finalize with discount 4,690 -> discounted = 20,000, 10% fee = 2,000 -> total = 22,000
+      const { data: bill1, error: b1Err } = await service.rpc('finalize_session_bill', {
+        p_session_id: sess.id,
+        p_discount_amount: 4690,
+        p_discount_reason: 'Khách quen test',
+        p_force: false,
+        p_force_reason: '',
+      });
+      expect(b1Err).toBeNull();
+      if (bill1?.id) createdBillIds.push(bill1.id);
+      expect(bill1.subtotal).toBe(24690);
+      expect(bill1.discount_amount).toBe(4690);
+      expect(bill1.service_fee_percent).toBe(10);
+      expect(bill1.service_fee_amount).toBe(2000);
+      expect(bill1.total).toBe(22000);
+      expect(bill1.bill_code).toMatch(/^\d{4}$/);
+
+      // 3) New order blocked while open bill exists
+      const { error: afterBillOrderErr } = await createOrder(billTable.token, [{ menuItemId: itemId, quantity: 1 }]);
+      expect(afterBillOrderErr?.message).toContain('bill already finalized');
+
+      // 4) RLS: guest at billTable reads own open bill; guest at secondTable CANNOT read it
+      const { data: ownBills } = await tableClient(billTable.token, anonKey).from('bills').select('id,total');
+      expect((ownBills ?? []).some((b: { id: string }) => b.id === bill1.id)).toBe(true);
+      const { data: otherBills } = await tableClient(secondTable.token, anonKey).from('bills').select('id');
+      expect((otherBills ?? []).some((b: { id: string }) => b.id === bill1.id)).toBe(false);
+
+      // 5) Anon guest CANNOT call pay_bill or void_bill
+      const { error: anonPayErr } = await tableClient(billTable.token, anonKey).rpc('pay_bill', {
+        p_bill_id: bill1.id,
+        p_method: 'cash',
+      });
+      expect(anonPayErr).not.toBeNull();
+
+      // 6) Void bill1 with reason, then re-finalize bill2 and pay it
+      const { data: voided, error: voidErr } = await service.rpc('void_bill', {
+        p_bill_id: bill1.id,
+        p_reason: 'Đổi giảm giá',
+      });
+      expect(voidErr).toBeNull();
+      expect(voided.status).toBe('void');
+
+      const { data: bill2, error: b2Err } = await service.rpc('finalize_session_bill', {
+        p_session_id: sess.id,
+        p_discount_amount: 0,
+        p_discount_reason: '',
+      });
+      expect(b2Err).toBeNull();
+      if (bill2?.id) createdBillIds.push(bill2.id);
+
+      const { data: paidBill, error: payErr } = await service.rpc('pay_bill', {
+        p_bill_id: bill2.id,
+        p_method: 'transfer',
+      });
+      expect(payErr).toBeNull();
+      expect(paidBill.status).toBe('paid');
+      expect(paidBill.paid_method).toBe('transfer');
+
+      // 7) Paid bill is immutable (cannot update or void)
+      const { error: mutErr } = await service.from('bills').update({ discount_amount: 1000 }).eq('id', bill2.id);
+      expect(mutErr?.message).toContain('cannot modify a paid or void bill');
+    } finally {
+      await service.from('settings').update({ service_fee_percent: origSettings?.service_fee_percent ?? 0 }).eq('id', 1);
+      if (createdBillIds.length) {
+        await service.from('bills').delete().in('id', createdBillIds);
+      }
+    }
   });
 });

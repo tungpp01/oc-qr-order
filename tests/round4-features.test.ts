@@ -12,6 +12,7 @@ const isFn = vi.fn(() => ({ maybeSingle: maybeSingleFn }));
 const eqFn = vi.fn(() => ({
   select: () => ({ single: singleFn }),
   maybeSingle: maybeSingleFn,
+  gte: gteFn,
 }));
 const updateFn = vi.fn(() => ({ eq: eqFn }));
 const selectFn = vi.fn(() => ({
@@ -203,22 +204,25 @@ describe('Round 4 APIs', () => {
     orderFn.mockResolvedValueOnce({
       data: [
         {
-          id: 'o1',
-          status: 'paid',
-          total_amount: 240000,
-          created_at: '2026-12-20T11:30:00Z', // 18:30 Asia/Ho_Chi_Minh
-          order_items: [{ menu_item_id: 'm1', quantity: 2, line_total: 240000, menu_items: { name: 'Ốc hương' } }],
-        },
-        {
-          id: 'o2',
-          status: 'cancelled',
-          total_amount: 90000,
-          created_at: '2026-12-20T12:00:00Z',
-          order_items: [],
+          id: 'b1',
+          total: 240000,
+          paid_method: 'transfer',
+          paid_at: '2026-12-20T11:30:00Z', // 18:30 Asia/Ho_Chi_Minh
+          created_at: '2026-12-20T11:20:00Z',
+          items_snapshot: [{ menu_item_id: 'm1', name: 'Ốc hương', quantity: 2, line_total: 240000 }],
         },
       ],
       error: null,
     });
+    (lteFn as unknown as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce({ order: orderFn })
+      .mockResolvedValueOnce({
+        data: [
+          { id: 'o1', status: 'paid' },
+          { id: 'o2', status: 'cancelled' },
+        ],
+        error: null,
+      });
     const res = await getDailyReport(
       new Request('http://localhost/api/admin/reports/daily?date=2026-12-20', {
         headers: { authorization: 'Bearer jwt' },
@@ -228,6 +232,9 @@ describe('Round 4 APIs', () => {
     const report = await res.json();
     expect(report.timezone).toBe('Asia/Ho_Chi_Minh');
     expect(report.total_revenue).toBe(240000);
+    expect(report.transfer_revenue).toBe(240000);
+    expect(report.cash_revenue).toBe(0);
+    expect(report.paid_bill_count).toBe(1);
     expect(report.paid_order_count).toBe(1);
     expect(report.total_order_count).toBe(2);
     expect(report.cancelled_order_count).toBe(1);

@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       ? 429
       : msg.includes('temporarily disabled')
         ? 503
-        : msg.includes('session is not open')
+        : msg.includes('session is not open') || msg.includes('bill already finalized')
           ? 409
           : 400;
     return NextResponse.json({ error: error.message }, { status });

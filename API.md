@@ -71,3 +71,22 @@ Every route in this section requires admin auth. Status changes are database-enf
 | `GET /api/admin/tables/qr` | — | `[{"id":"table-id","table_number":1,"token":"UUID","url":"https://order.example.com/b/UUID","is_open":true,"session_id":"...","opened_at":"..."}]` |
 
 `POST /api/admin/tables/:tableId/close` returns `409` if the open session still has orders not in `paid`/`cancelled` unless `force: true` and a non-empty `reason` are provided.
+
+## Round 5: Bills, VietQR, and Bank Settings
+
+| Method / path | Auth | Body example | Success response example |
+|---|---|---|---|
+| `GET /api/bills/current` | table token (`x-table-token`) | — | `{"table_number":1,"bill":{"id":"...","bill_code":"0042","status":"open","total":240000,"items_snapshot":[...]},"vietqr":{"payload":"000201...","bank_bin":"970436","bank_name":"Vietcombank","bank_account_number":"...","bank_account_name":"...","amount":240000,"transfer_content":"SANGOC B01 0042"}}` (or `{"table_number":1,"bill":null,"vietqr":null}` when not finalized) |
+| `GET /api/admin/settings` | admin | — | `{"ordering_enabled":true,"service_fee_percent":5,"bank_bin":"970436","bank_name":"Vietcombank","bank_account_number":"...","bank_account_name":"...","transfer_prefix":"SANGOC"}` |
+| `PATCH /api/admin/settings` | admin | `{"service_fee_percent":5,"bank_bin":"970436","bank_account_number":"...","bank_account_name":"NGUYEN VAN A","transfer_prefix":"SANGOC"}` | `200 { ...settings }` |
+| `POST /api/admin/sessions/:sessionId/bill` | admin | `{"discount_amount":20000,"discount_reason":"Khách quen","force":false,"force_reason":""}` | `201 {"id":"bill-id","bill_code":"0042","subtotal":240000,"discount_amount":20000,"service_fee_percent":5,"service_fee_amount":11000,"total":231000,"status":"open","vietqr":{...}}` |
+| `GET /api/admin/bills?status=open` | admin | — | `[{"id":"bill-id","bill_code":"0042","status":"open","total":231000,"tables":{"table_number":1}}]` |
+| `POST /api/admin/bills/:billId/pay` | admin | `{"method":"cash"}` or `{"method":"transfer"}` | `200 {"id":"bill-id","status":"paid","paid_method":"transfer","paid_at":"..."}` |
+| `POST /api/admin/bills/:billId/void` | admin | `{"reason":"Nhập sai giảm giá"}` | `200 {"id":"bill-id","status":"void","void_reason":"Nhập sai giảm giá"}` |
+| `GET /api/admin/bills/:billId/print-data` | admin | — | `{"shop_name":"Sáng Ốc","table_number":1,"bill_code":"0042","items":[...],"subtotal":240000,"discount_amount":20000,"service_fee_percent":5,"service_fee_amount":11000,"total":231000,"vietqr":{...}}` |
+
+Rules:
+- Finalizing a bill (`POST /api/admin/sessions/:sessionId/bill`) is blocked (`409`) while any order in the session is still `new` or `preparing`, unless `force: true` and a non-empty `force_reason` are provided. Once finalized (`status = 'open'`), `POST /api/orders` rejects new orders for that session (`409`).
+- `POST /api/admin/bills/:billId/pay` atomically marks the bill `paid`, transitions active session orders to `paid`, and closes the table session. Paid or void bills are immutable at the database trigger level.
+- VietQR payload is generated server-side following EMVCo / NAPAS 247 (`QRIBFTTA`) with CRC-16/CCITT-FALSE and ASCII transfer content `<= 25` characters (`<prefix> B<tableNo> <billCode>`).
+- `GET /api/admin/reports/daily?date=YYYY-MM-DD` computes revenue from `paid` bills in `Asia/Ho_Chi_Minh`, returning `total_revenue`, `cash_revenue`, `transfer_revenue`, `paid_bill_count`, `cash_bill_count`, `transfer_bill_count`, `top_items`, and `hourly_revenue`.
