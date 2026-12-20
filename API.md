@@ -7,11 +7,14 @@ All JSON endpoints return `{"error":"..."}` on failure. `401` means a missing/in
 | Method / path | Auth | Body example | Success response example |
 |---|---|---|---|
 | `GET /api/menu` | none | — | `[{"id":"category-id","name":"Ốc hương","menu_items":[{"id":"item-id","price":120000,"is_available":true,"item_options":[]}]}]` |
+| `GET /api/tables/:token` | none; token is path parameter | — | `{"table_number":1}` |
 | `POST /api/orders` | table token | `{"items":[{"menuItemId":"item-id","quantity":2,"selectedOptionIds":["option-id"],"note":"ít cay"}]}` | `201 {"id":"order-id","status":"new","total_amount":240000}` |
 | `GET /api/orders/status` | table token | — | `[{"id":"order-id","status":"preparing","order_items":[]}]` |
-| `POST /api/table-requests` | table token | `{"type":"call_staff"}` or `{"type":"request_payment"}` | `201 {"id":"request-id","type":"call_staff","status":"open"}` |
+| `POST /api/table-requests` | table token | `{"type":"call_staff","note":"Xin thêm đá"}` or `{"type":"request_payment"}` | `201 {"id":"request-id","type":"call_staff","note":"Xin thêm đá","status":"open"}` |
 
 Order creation accepts only item IDs, option IDs, quantity and note. The database reads all prices itself and rejects a nonexistent/unavailable item or an option from another item. It permits `ORDER_RATE_LIMIT_PER_MINUTE` creations per table/minute (default: `10`); this is server configuration, not a client parameter.
+
+`GET /api/tables/:token` returns only the table number for a valid token and `404` for a missing or malformed token. `POST /api/table-requests` trims optional `note`; it must be a string no longer than 100 characters.
 
 ## Admin orders, kitchen, and table requests
 
