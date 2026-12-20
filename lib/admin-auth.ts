@@ -52,23 +52,32 @@ export async function getAdminSession(): Promise<AdminAuthSession | null> {
 
   return {
     accessToken: data.session.access_token,
-    email: user.email ?? 'admin',
+    email: user.email === 'admin@sangoc.vn' ? 'ADMIN' : (user.email ?? 'ADMIN'),
     isMock: false,
   };
 }
 
+function normalizeAdminIdentifier(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return 'admin@sangoc.vn';
+  if (trimmed.includes('@')) return trimmed.toLowerCase();
+  return `${trimmed.toLowerCase()}@sangoc.vn`;
+}
+
 export async function signInAdmin(
-  email: string,
+  identifier: string,
   password: string
 ): Promise<{ session?: AdminAuthSession; error?: string }> {
+  const normalizedEmail = normalizeAdminIdentifier(identifier);
+
   if (isMockEnabled()) {
-    const cleanEmail = email.trim() || 'admin@sangoc.vn';
+    const displayUser = identifier.trim() || 'ADMIN';
     if (!password || password.length < 4) {
       return { error: 'Vui lòng nhập mật khẩu (tối thiểu 4 ký tự trong chế độ dev mock).' };
     }
     const session: AdminAuthSession = {
       accessToken: DEMO_ADMIN_TOKEN,
-      email: cleanEmail,
+      email: displayUser,
       isMock: true,
     };
     try {
@@ -88,12 +97,12 @@ export async function signInAdmin(
   }
 
   const { data, error } = await supabase.auth.signInWithPassword({
-    email: email.trim(),
+    email: normalizedEmail,
     password,
   });
 
   if (error || !data.session || !data.user) {
-    return { error: error?.message || 'Sai email hoặc mật khẩu.' };
+    return { error: error?.message || 'Sai tài khoản hoặc mật khẩu.' };
   }
 
   if (data.user.app_metadata?.role !== 'admin') {
@@ -106,7 +115,7 @@ export async function signInAdmin(
   return {
     session: {
       accessToken: data.session.access_token,
-      email: data.user.email ?? email.trim(),
+      email: data.user.email === 'admin@sangoc.vn' ? 'ADMIN' : (data.user.email ?? identifier.trim()),
       isMock: false,
     },
   };

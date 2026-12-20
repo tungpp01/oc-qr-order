@@ -24,29 +24,32 @@ export const SEED_TABLES: AdminTable[] = Array.from({ length: 15 }, (_, idx) => 
 });
 
 const INITIAL_CATEGORIES: AdminCategory[] = [
-  { id: '30000000-0000-0000-0000-000000000001', name: 'Ốc hương', sort_order: 1 },
-  { id: '30000000-0000-0000-0000-000000000002', name: 'Ốc móng tay', sort_order: 2 },
-  { id: '30000000-0000-0000-0000-000000000003', name: 'Sò & nghêu', sort_order: 3 },
-  { id: '30000000-0000-0000-0000-000000000004', name: 'Cua ghẹ', sort_order: 4 },
-  { id: '30000000-0000-0000-0000-000000000005', name: 'Rau & ăn kèm', sort_order: 5 },
+  { id: '30000000-0000-0000-0000-000000000001', name: 'Ốc', sort_order: 1 },
+  { id: '30000000-0000-0000-0000-000000000002', name: 'Món nướng', sort_order: 2 },
+  { id: '30000000-0000-0000-0000-000000000003', name: 'Món lẩu', sort_order: 3 },
+  { id: '30000000-0000-0000-0000-000000000004', name: 'Khác', sort_order: 4 },
 ];
 
 const INITIAL_ITEMS: Omit<MenuItem, 'item_options'>[] = [
   { id: '40000000-0000-0000-0000-000000000001', category_id: '30000000-0000-0000-0000-000000000001', name: 'Ốc hương xào bơ tỏi', description: 'Ốc hương tươi xào bơ tỏi thơm', price: 120000, image_url: null, is_available: true, created_at: '2026-12-16T10:00:00.000Z' },
   { id: '40000000-0000-0000-0000-000000000002', category_id: '30000000-0000-0000-0000-000000000001', name: 'Ốc hương cháy tỏi', description: 'Ốc hương rang tỏi', price: 120000, image_url: null, is_available: true, created_at: '2026-12-16T10:01:00.000Z' },
   { id: '40000000-0000-0000-0000-000000000003', category_id: '30000000-0000-0000-0000-000000000001', name: 'Ốc hương hấp sả', description: 'Hấp cùng sả tươi', price: 110000, image_url: null, is_available: true, created_at: '2026-12-16T10:02:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000004', category_id: '30000000-0000-0000-0000-000000000002', name: 'Ốc móng tay xào rau muống', description: 'Rau muống giòn', price: 85000, image_url: null, is_available: true, created_at: '2026-12-16T10:03:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000005', category_id: '30000000-0000-0000-0000-000000000002', name: 'Ốc móng tay xào me', description: 'Vị me chua ngọt', price: 85000, image_url: null, is_available: true, created_at: '2026-12-16T10:04:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000004', category_id: '30000000-0000-0000-0000-000000000001', name: 'Ốc móng tay xào rau muống', description: 'Rau muống giòn', price: 85000, image_url: null, is_available: true, created_at: '2026-12-16T10:03:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000005', category_id: '30000000-0000-0000-0000-000000000001', name: 'Ốc móng tay xào me', description: 'Vị me chua ngọt', price: 85000, image_url: null, is_available: true, created_at: '2026-12-16T10:04:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000007', category_id: '30000000-0000-0000-0000-000000000001', name: 'Nghêu hấp sả', description: 'Nghêu tươi hấp sả ớt', price: 70000, image_url: null, is_available: true, created_at: '2026-12-16T10:06:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000008', category_id: '30000000-0000-0000-0000-000000000001', name: 'Sò huyết rang me', description: 'Sò huyết sốt me', price: 95000, image_url: null, is_available: true, created_at: '2026-12-16T10:07:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000010', category_id: '30000000-0000-0000-0000-000000000001', name: 'Cua rang me', description: 'Cua tươi sốt me', price: 180000, image_url: null, is_available: true, created_at: '2026-12-16T10:09:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000011', category_id: '30000000-0000-0000-0000-000000000001', name: 'Ghẹ hấp bia', description: 'Ghẹ hấp bia thơm ngọt', price: 160000, image_url: null, is_available: true, created_at: '2026-12-16T10:10:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000012', category_id: '30000000-0000-0000-0000-000000000001', name: 'Càng ghẹ rang muối', description: 'Càng ghẹ giòn mặn', price: 130000, image_url: null, is_available: true, created_at: '2026-12-16T10:11:00.000Z' },
   { id: '40000000-0000-0000-0000-000000000006', category_id: '30000000-0000-0000-0000-000000000002', name: 'Ốc móng tay nướng mỡ hành', description: 'Nướng mỡ hành đậu phộng', price: 90000, image_url: null, is_available: true, created_at: '2026-12-16T10:05:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000007', category_id: '30000000-0000-0000-0000-000000000003', name: 'Nghêu hấp sả', description: 'Nghêu tươi hấp sả ớt', price: 70000, image_url: null, is_available: true, created_at: '2026-12-16T10:06:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000008', category_id: '30000000-0000-0000-0000-000000000003', name: 'Sò huyết rang me', description: 'Sò huyết sốt me', price: 95000, image_url: null, is_available: true, created_at: '2026-12-16T10:07:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000009', category_id: '30000000-0000-0000-0000-000000000003', name: 'Sò điệp nướng phô mai', description: 'Sò điệp nướng béo thơm', price: 110000, image_url: null, is_available: true, created_at: '2026-12-16T10:08:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000010', category_id: '30000000-0000-0000-0000-000000000004', name: 'Cua rang me', description: 'Cua tươi sốt me', price: 180000, image_url: null, is_available: true, created_at: '2026-12-16T10:09:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000011', category_id: '30000000-0000-0000-0000-000000000004', name: 'Ghẹ hấp bia', description: 'Ghẹ hấp bia thơm ngọt', price: 160000, image_url: null, is_available: true, created_at: '2026-12-16T10:10:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000012', category_id: '30000000-0000-0000-0000-000000000004', name: 'Càng ghẹ rang muối', description: 'Càng ghẹ giòn mặn', price: 130000, image_url: null, is_available: true, created_at: '2026-12-16T10:11:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000013', category_id: '30000000-0000-0000-0000-000000000005', name: 'Rau muống xào tỏi', description: 'Rau muống xào tỏi', price: 45000, image_url: null, is_available: true, created_at: '2026-12-16T10:12:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000014', category_id: '30000000-0000-0000-0000-000000000005', name: 'Bánh mì', description: 'Bánh mì nóng giòn', price: 10000, image_url: null, is_available: true, created_at: '2026-12-16T10:13:00.000Z' },
-  { id: '40000000-0000-0000-0000-000000000015', category_id: '30000000-0000-0000-0000-000000000005', name: 'Đậu bắp nướng', description: 'Đậu bắp nướng mỡ hành', price: 40000, image_url: null, is_available: true, created_at: '2026-12-16T10:14:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000009', category_id: '30000000-0000-0000-0000-000000000002', name: 'Sò điệp nướng phô mai', description: 'Sò điệp nướng béo thơm', price: 110000, image_url: null, is_available: true, created_at: '2026-12-16T10:08:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000015', category_id: '30000000-0000-0000-0000-000000000002', name: 'Đậu bắp nướng', description: 'Đậu bắp nướng mỡ hành', price: 40000, image_url: null, is_available: true, created_at: '2026-12-16T10:14:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000018', category_id: '30000000-0000-0000-0000-000000000003', name: 'Lẩu thái hải sản', description: 'Nước lẩu chua cay cùng tôm, mực, nghêu và rau tươi', price: 280000, image_url: null, is_available: true, created_at: '2026-12-16T10:15:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000019', category_id: '30000000-0000-0000-0000-000000000003', name: 'Lẩu ốc chuối đậu', description: 'Nước lẩu thanh đậm đà kèm ốc tươi, đậu phụ và chuối xanh', price: 260000, image_url: null, is_available: true, created_at: '2026-12-16T10:16:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000013', category_id: '30000000-0000-0000-0000-000000000004', name: 'Rau muống xào tỏi', description: 'Rau muống xào tỏi', price: 45000, image_url: null, is_available: true, created_at: '2026-12-16T10:12:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000014', category_id: '30000000-0000-0000-0000-000000000004', name: 'Bánh mì', description: 'Bánh mì nóng giòn', price: 10000, image_url: null, is_available: true, created_at: '2026-12-16T10:13:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000016', category_id: '30000000-0000-0000-0000-000000000004', name: 'Bia Tiger lon', description: 'Bia ướp lạnh uống kèm hải sản', price: 25000, image_url: null, is_available: true, created_at: '2026-12-16T10:17:00.000Z' },
+  { id: '40000000-0000-0000-0000-000000000017', category_id: '30000000-0000-0000-0000-000000000004', name: 'Trà tắc mật ong', description: 'Ly trà tắc mát lạnh', price: 20000, image_url: null, is_available: true, created_at: '2026-12-16T10:18:00.000Z' },
 ];
 
 const INITIAL_OPTIONS: ItemOption[] = [

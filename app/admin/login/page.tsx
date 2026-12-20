@@ -13,7 +13,7 @@ function AdminLoginForm() {
   const nextPath = searchParams.get('next') || '/admin';
   const mockMode = isMockEnabled();
 
-  const [email, setEmail] = useState(mockMode ? 'admin@sangoc.vn' : '');
+  const [email, setEmail] = useState(mockMode ? 'ADMIN' : '');
   const [password, setPassword] = useState(mockMode ? 'admin1234' : '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,17 +67,18 @@ function AdminLoginForm() {
 
           <div>
             <label htmlFor="admin-email" className="block text-sm font-bold text-shell-ink mb-1.5">
-              Email quản trị
+              Tài khoản quản trị
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 id="admin-email"
-                type="email"
+                type="text"
+                autoComplete="username"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@sangoc.vn"
+                placeholder="ADMIN"
                 className="w-full h-12 pl-10 pr-3.5 rounded-xl border border-shell-border bg-shell-bg text-base text-shell-ink focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
