@@ -1,4 +1,4 @@
-# API contract
+# API contract — Sáng Ốc
 
 All JSON endpoints return `{"error":"..."}` on failure. `401` means a missing/invalid credential, `400` an invalid payload or database rule, `403` an RLS-denied operation, `404` a missing resource, `409` a state conflict (closed table session, unpaid orders on close, non-new guest cancel), `429` the order rate limit, and `503` ordering temporarily disabled. Guest calls send `x-table-token: <UUID token>`; admin calls send `Authorization: Bearer <Supabase JWT>` for a user whose `app_metadata.role` is `admin`.
 
@@ -71,13 +71,3 @@ Every route in this section requires admin auth. Status changes are database-enf
 | `GET /api/admin/tables/qr` | — | `[{"id":"table-id","table_number":1,"token":"UUID","url":"https://order.example.com/b/UUID","is_open":true,"session_id":"...","opened_at":"..."}]` |
 
 `POST /api/admin/tables/:tableId/close` returns `409` if the open session still has orders not in `paid`/`cancelled` unless `force: true` and a non-empty `reason` are provided.
-
-## Weight-based items (Món bán theo cân)
-
-- `menu_items` includes `sale_unit` (`"portion"` | `"weight"`), `price_per_kg` (integer VND/kg when `weight`), `min_weight_g` (default `100`), and `step_g` (default `100`). All weights are stored in integer grams.
-- `POST /api/orders`: for `weight` items pass `weight_g` instead of `quantity`, e.g. `{"items":[{"menuItemId":"item-id","weight_g":300,"selectedOptionIds":[],"note":""}]}`. Server rejects `weight_g < min_weight_g` or `weight_g % step_g !== 0` (`400`).
-- Pricing formula for `weight` items: `round(price_per_kg * weight_g / 1000 / 1000) * 1000 + options_price` (rounded to nearest 1,000 VND, plus fixed option fees). Snapshot price is stored in `order_items.unit_price = price_per_kg`. Until weighed, `actual_weight_g` is `null` and `is_estimated` is `true`.
-- `PATCH /api/admin/order-items/:orderItemId/weight` (admin only): body `{"actual_weight_g": 340}`. Atomically updates `actual_weight_g`, sets `is_estimated = false`, recalculates `line_total` and `orders.total_amount`. Returns `401` for non-admin/guest, `404` if not found, `409` if the order is already `paid` or `cancelled`.
-- `PATCH /api/orders/:orderId/status` with `{"status":"paid"}` returns `409` if any weight item in the order still has `actual_weight_g = null`.
-- `GET /api/orders/status`, `GET /api/orders/bill`, `GET /api/admin/orders` return `weight_g` (`ordered_weight_g`), `actual_weight_g`, `is_estimated` on each item and `is_estimated` on each order (and on the bill summary).
-- `GET /api/admin/reports/daily?date=YYYY-MM-DD`: `top_items` includes `sale_unit`, `total_weight_g`, `total_weight_kg` (for weight items) and uses final post-weighing prices.
