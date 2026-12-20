@@ -1,31 +1,39 @@
 # API contract
 
-All JSON endpoints return `{"error":"..."}` on failure. `401` means a missing/invalid credential, `400` an invalid payload or database rule, `403` an RLS-denied operation, `404` a missing resource, and `429` the order rate limit. Guest calls send `x-table-token: <UUID token>`; admin calls send `Authorization: Bearer <Supabase JWT>` for a user whose `app_metadata.role` is `admin`.
+All JSON endpoints return `{"error":"..."}` on failure. `401` means a missing/invalid credential, `400` an invalid payload or database rule, `403` an RLS-denied operation, `404` a missing resource, `409` a state conflict (closed table session, unpaid orders on close, non-new guest cancel), `429` the order rate limit, and `503` ordering temporarily disabled. Guest calls send `x-table-token: <UUID token>`; admin calls send `Authorization: Bearer <Supabase JWT>` for a user whose `app_metadata.role` is `admin`.
 
 ## Guest
 
-| Method / path | Auth | Body example | Success response example |
+| Method / path | Auth | Body / headers example | Success response example |
 |---|---|---|---|
 | `GET /api/menu` | none | — | `[{"id":"category-id","name":"Ốc hương","menu_items":[{"id":"item-id","price":120000,"is_available":true,"item_options":[]}]}]` |
-| `GET /api/tables/:token` | none; token is path parameter | — | `{"table_number":1}` |
-| `POST /api/orders` | table token | `{"items":[{"menuItemId":"item-id","quantity":2,"selectedOptionIds":["option-id"],"note":"ít cay"}]}` | `201 {"id":"order-id","status":"new","total_amount":240000}` |
-| `GET /api/orders/status` | table token | — | `[{"id":"order-id","status":"preparing","order_items":[]}]` |
+| `GET /api/settings` | none | — | `{"ordering_enabled":true,"updated_at":"..."}` |
+| `GET /api/tables/:token` | none; token is path parameter | — | `{"table_number":1,"is_open":true,"session_id":"session-id","opened_at":"...","ordering_enabled":true}` |
+| `POST /api/orders` | table token + optional `Idempotency-Key: <UUID>` | `{"items":[{"menuItemId":"item-id","quantity":2,"selectedOptionIds":["option-id"],"note":"ít cay"}]}` | `201 {"id":"order-id","session_id":"session-id","status":"new","total_amount":240000}` |
+| `GET /api/orders/status` | table token | — | `[{"id":"order-id","session_id":"session-id","status":"preparing","cancel_reason":"","total_amount":240000,"order_items":[{"unit_price":120000,"options_price":0,"line_total":240000}]}]` |
+| `POST /api/orders/:orderId/cancel` | table token | — | `200 {"id":"order-id","status":"cancelled","cancel_reason":"Khách tự hủy"}` |
+| `GET /api/orders/bill` | table token | — | `{"table_number":1,"is_open":true,"session_id":"session-id","opened_at":"...","orders":[...],"grand_total":240000}` |
 | `POST /api/table-requests` | table token | `{"type":"call_staff","note":"Xin thêm đá"}` or `{"type":"request_payment"}` | `201 {"id":"request-id","type":"call_staff","note":"Xin thêm đá","status":"open"}` |
 
-Order creation accepts only item IDs, option IDs, quantity and note. The database reads all prices itself and rejects a nonexistent/unavailable item or an option from another item. It permits `ORDER_RATE_LIMIT_PER_MINUTE` creations per table/minute (default: `10`); this is server configuration, not a client parameter.
+Rules:
+- `POST /api/orders` accepts only item IDs, option IDs, quantity and note. Requires an open `table_sessions` row (`409` when closed) and `settings.ordering_enabled = true` (`503` when disabled). Reusing the same `Idempotency-Key` UUID within the same session returns the existing order without creating a duplicate.
+- Guests can view menu and send `POST /api/table-requests` (`call_staff`) even when the table session is closed.
+- Guest RLS on `orders` and `order_items` is scoped to the table's current open session: guests in a new session cannot read orders from previous closed sessions.
+- `POST /api/orders/:orderId/cancel` only cancels orders still in `new` status (`409` otherwise).
+- `GET /api/orders/bill` returns non-cancelled orders in the current open session and `grand_total` summed from server snapshot prices.
 
-`GET /api/tables/:token` returns only the table number for a valid token and `404` for a missing or malformed token. `POST /api/table-requests` trims optional `note`; it must be a string no longer than 100 characters.
-
-## Admin orders, kitchen, and table requests
+## Admin orders, kitchen, settings, reports, and table requests
 
 | Method / path | Body/query example | Success response example |
 |---|---|---|
-| `PATCH /api/orders/:orderId/status` | `{"status":"preparing"}` | `{"id":"order-id","status":"preparing"}` |
-| `GET /api/admin/orders?status=new,preparing` | optional comma-separated status filter | `[{"id":"order-id","status":"new","tables":{"table_number":1},"order_items":[]}]` |
-| `GET /api/admin/table-requests?status=open` | optional `open` or `done` | `[{"id":"request-id","status":"open","tables":{"table_number":1}}]` |
+| `PATCH /api/orders/:orderId/status` | `{"status":"preparing"}` or `{"status":"cancelled","cancel_reason":"Hết nguyên liệu"}` | `{"id":"order-id","status":"preparing","total_amount":240000}` |
+| `GET /api/admin/orders?status=new,preparing` | optional comma-separated status filter | `[{"id":"order-id","session_id":"...","status":"new","cancel_reason":"","total_amount":240000,"tables":{"table_number":1},"order_items":[]}]` |
+| `GET /api/admin/table-requests?status=open` | optional `open` or `done` | `[{"id":"request-id","status":"open","note":"...","tables":{"table_number":1}}]` |
 | `PATCH /api/admin/table-requests/:requestId` | `{"status":"done"}` | `{"id":"request-id","status":"done","completed_at":"..."}` |
+| `PATCH /api/admin/settings` | `{"ordering_enabled":false}` | `{"ordering_enabled":false,"updated_at":"..."}` |
+| `GET /api/admin/reports/daily?date=YYYY-MM-DD` | optional `date` in `Asia/Ho_Chi_Minh` (defaults to today) | `{"date":"2026-12-20","timezone":"Asia/Ho_Chi_Minh","total_revenue":540000,"paid_order_count":3,"total_order_count":4,"cancelled_order_count":1,"top_items":[...],"hourly_revenue":[{"hour":0,"revenue":0,"order_count":0}]}` |
 
-Every route in this section requires admin auth. Status changes are database-enforced: `new → preparing → served → paid`; cancellation is allowed only from `new` or `preparing`.
+Every route in this section requires admin auth. Status changes are database-enforced: `new → preparing → served → paid`; cancellation is allowed only from `new` or `preparing` and **requires a non-empty `cancel_reason`**.
 
 ## Admin categories
 
@@ -49,7 +57,7 @@ Every route in this section requires admin auth. Status changes are database-enf
 | `PATCH /api/admin/item-options/:optionId` | `{"price_delta":5000}` | `{"id":"option-id","price_delta":5000}` |
 | `DELETE /api/admin/item-options/:optionId` | — | `204` |
 
-## Admin tables
+## Admin tables & sessions
 
 | Method / path | Body example | Success response example |
 |---|---|---|
@@ -58,8 +66,8 @@ Every route in this section requires admin auth. Status changes are database-enf
 | `PATCH /api/admin/tables/:tableId` | `{"table_number":17}` | `{"id":"table-id","table_number":17}` |
 | `DELETE /api/admin/tables/:tableId` | — | `204` |
 | `POST /api/admin/tables/:tableId/token` | `{}` | `{"id":"table-id","token":"new UUID"}` |
-| `GET /api/admin/tables/qr` | — | `[{"id":"table-id","table_number":1,"token":"UUID","url":"https://order.example.com/b/UUID"}]` |
+| `POST /api/admin/tables/:tableId/open` | `{}` | `201 {"id":"session-id","table_id":"table-id","opened_at":"...","closed_at":null}` |
+| `POST /api/admin/tables/:tableId/close` | `{}` or `{"force":true,"reason":"Khách đổi bàn"}` | `200 {"id":"session-id","closed_at":"...","close_reason":"..."}` |
+| `GET /api/admin/tables/qr` | — | `[{"id":"table-id","table_number":1,"token":"UUID","url":"https://order.example.com/b/UUID","is_open":true,"session_id":"...","opened_at":"..."}]` |
 
-Every admin endpoint above returns `401` without the admin JWT and may return `400` for validation, constraint, or foreign-key errors. Tables with dependent orders/requests cannot be deleted.
-
-`GET /api/admin/tables/qr` requires the server-side `BASE_URL` environment variable and returns `500` when it is absent. The frontend uses each returned `url` to render the table QR code.
+`POST /api/admin/tables/:tableId/close` returns `409` if the open session still has orders not in `paid`/`cancelled` unless `force: true` and a non-empty `reason` are provided.

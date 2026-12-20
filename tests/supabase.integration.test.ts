@@ -15,6 +15,7 @@ let firstTable: Table;
 let secondTable: Table;
 let categoryId: string;
 let createdOrderIds: string[] = [];
+let createdSessionIds: string[] = [];
 let createdTableIds: string[] = [];
 let createdRequestIds: string[] = [];
 
@@ -22,15 +23,29 @@ function tableClient(token: string, key = serviceKey!) {
   return createClient(url!, key, { global: { headers: { 'x-table-token': token } } });
 }
 
-async function createOrder(token: string, items: Array<{ menuItemId: string; quantity: number; price?: number }> = [{ menuItemId: itemId, quantity: 1 }]) {
-  const { data, error } = await tableClient(token).rpc('create_order', { p_items: items, p_rate_limit: 10 });
-  if (data?.id) createdOrderIds.push(data.id);
+async function openSession(tableId: string) {
+  const { data, error } = await service.rpc('open_table_session', { p_table_id: tableId });
+  if (error) throw error;
+  if (data?.id && !createdSessionIds.includes(data.id)) createdSessionIds.push(data.id);
+  return data;
+}
+
+async function createOrder(
+  token: string,
+  items: Array<{ menuItemId: string; quantity: number; price?: number }> = [{ menuItemId: itemId, quantity: 1 }],
+  idempotencyKey?: string
+) {
+  const args: Record<string, unknown> = { p_items: items, p_rate_limit: 10 };
+  if (idempotencyKey) args.p_idempotency_key = idempotencyKey;
+  const { data, error } = await tableClient(token).rpc('create_order', args);
+  if (data?.id && !createdOrderIds.includes(data.id)) createdOrderIds.push(data.id);
   return { data, error };
 }
 
 run('Supabase integration', () => {
   beforeAll(async () => {
     service = createClient(url!, serviceKey!);
+    await service.from('settings').update({ ordering_enabled: true }).eq('id', 1);
     const suffix = Date.now();
     const { data: category, error: categoryError } = await service.from('categories').insert({ name: `integration-${suffix}`, sort_order: 9999 }).select().single();
     if (categoryError) throw categoryError;
@@ -46,12 +61,16 @@ run('Supabase integration', () => {
     ]).select();
     if (tableError) throw tableError;
     firstTable = tables[0]; secondTable = tables[1]; createdTableIds.push(firstTable.id, secondTable.id);
+    await openSession(firstTable.id);
+    await openSession(secondTable.id);
   });
 
   afterAll(async () => {
     if (!service) return;
+    await service.from('settings').update({ ordering_enabled: true }).eq('id', 1);
     if (createdOrderIds.length) await service.from('order_items').delete().in('order_id', createdOrderIds);
     if (createdOrderIds.length) await service.from('orders').delete().in('id', createdOrderIds);
+    if (createdSessionIds.length) await service.from('table_sessions').delete().in('id', createdSessionIds);
     if (createdRequestIds.length) await service.from('table_requests').delete().in('id', createdRequestIds);
     if (createdTableIds.length) await service.from('tables').delete().in('id', createdTableIds);
     if (itemId && unavailableItemId) await service.from('menu_items').delete().in('id', [itemId, unavailableItemId]);
@@ -75,10 +94,12 @@ run('Supabase integration', () => {
     const { error } = await tableClient('20000000-0000-0000-0000-000000009999').rpc('create_order', { p_items: [{ menuItemId: itemId, quantity: 1 }], p_rate_limit: 10 });
     expect(error?.message).toContain('invalid table token');
   });
-  it('prevents an anon guest from reading another table order', async () => {
+  it('prevents an anon guest from reading another table order or session', async () => {
     const { data } = await createOrder(firstTable.token);
-    const { data: hidden, error } = await tableClient(secondTable.token, anonKey).from('orders').select('id').eq('id', data.id);
-    expect(error).toBeNull(); expect(hidden).toEqual([]);
+    const { data: hiddenOrder, error: orderErr } = await tableClient(secondTable.token, anonKey).from('orders').select('id').eq('id', data.id);
+    expect(orderErr).toBeNull(); expect(hiddenOrder).toEqual([]);
+    const { data: hiddenSession, error: sessErr } = await tableClient(secondTable.token, anonKey).from('table_sessions').select('id').eq('table_id', firstTable.id);
+    expect(sessErr).toBeNull(); expect(hiddenSession).toEqual([]);
   });
   it('prevents an anon guest from reading another table request', async () => {
     const { data: request, error: requestError } = await service.from('table_requests').insert({ table_id: firstTable.id, type: 'call_staff' }).select().single();
@@ -99,11 +120,45 @@ run('Supabase integration', () => {
     const { error: transitionError } = await service.from('orders').update({ status: 'served' }).eq('id', data.id);
     expect(transitionError?.message).toContain('invalid order status transition');
   });
+  it('deduplicates orders using Idempotency-Key within the same session', async () => {
+    const key = crypto.randomUUID();
+    const first = await createOrder(firstTable.token, [{ menuItemId: itemId, quantity: 1 }], key);
+    const second = await createOrder(firstTable.token, [{ menuItemId: itemId, quantity: 1 }], key);
+    expect(first.error).toBeNull();
+    expect(second.error).toBeNull();
+    expect(second.data.id).toBe(first.data.id);
+  });
+  it('isolates old closed session orders from guests in a new session (RLS)', async () => {
+    const { data: isoTable, error: tErr } = await service.from('tables').insert({ table_number: 930000 + (Date.now() % 10000) }).select().single();
+    if (tErr) throw tErr;
+    createdTableIds.push(isoTable.id);
+    await openSession(isoTable.id);
+    const { data: oldOrder, error: oErr } = await createOrder(isoTable.token, [{ menuItemId: itemId, quantity: 1 }]);
+    expect(oErr).toBeNull();
+
+    // Closing with open order fails unless forced with reason
+    const { error: blockedClose } = await service.rpc('close_table_session', { p_table_id: isoTable.id, p_force: false, p_reason: '' });
+    expect(blockedClose?.message).toContain('cannot close table with open orders');
+
+    // Force close with reason succeeds
+    const { error: forceCloseErr } = await service.rpc('close_table_session', { p_table_id: isoTable.id, p_force: true, p_reason: 'Đổi ca test' });
+    expect(forceCloseErr).toBeNull();
+
+    // Closed table rejects new orders
+    const { error: closedOrderErr } = await createOrder(isoTable.token, [{ menuItemId: itemId, quantity: 1 }]);
+    expect(closedOrderErr?.message).toContain('table session is not open');
+
+    // Re-open a brand new session on the same table -> guest MUST NOT see oldOrder
+    await openSession(isoTable.id);
+    const { data: visibleOrders, error: visErr } = await tableClient(isoTable.token, anonKey).from('orders').select('id');
+    expect(visErr).toBeNull();
+    expect((visibleOrders ?? []).some((o: { id: string }) => o.id === oldOrder.id)).toBe(false);
+  });
   it('rejects the eleventh order in one minute for a table', async () => {
-    // Existing test orders use the same table; create a dedicated rate-limit table.
     const { data: rateTable, error: tableError } = await service.from('tables').insert({ table_number: 920000 + (Date.now() % 10000) }).select().single();
     if (tableError) throw tableError;
     createdTableIds.push(rateTable.id);
+    await openSession(rateTable.id);
     for (let index = 0; index < 10; index += 1) expect((await createOrder(rateTable.token)).error).toBeNull();
     expect((await createOrder(rateTable.token)).error?.message).toContain('rate limit exceeded');
   });
