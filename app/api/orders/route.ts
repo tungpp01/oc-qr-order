@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createServiceRequestClient, hasValidTableToken, orderRateLimit } from '../../../lib/supabase/server';
 
-type LineItem = { menuItemId: string; quantity: number; selectedOptionIds?: string[]; note?: string };
+type LineItem = {
+  menuItemId: string;
+  quantity?: number;
+  weight_g?: number;
+  selectedOptionIds?: string[];
+  note?: string;
+};
+
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request) {
@@ -13,10 +20,36 @@ export async function POST(request: Request) {
   }
 
   let body: { items?: LineItem[] };
-  try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
-  if (!Array.isArray(body.items) || body.items.length === 0) return NextResponse.json({ error: 'items is required' }, { status: 400 });
-  const items = body.items.map(({ menuItemId, quantity, selectedOptionIds = [], note = '' }) => ({ menuItemId, quantity, selectedOptionIds, note }));
-  if (items.some((item) => typeof item.menuItemId !== 'string' || !Number.isInteger(item.quantity) || item.quantity < 1 || !Array.isArray(item.selectedOptionIds) || typeof item.note !== 'string')) {
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    return NextResponse.json({ error: 'items is required' }, { status: 400 });
+  }
+
+  const items = body.items.map(({ menuItemId, quantity, weight_g, selectedOptionIds = [], note = '' }) => ({
+    menuItemId,
+    ...(quantity !== undefined ? { quantity } : {}),
+    ...(weight_g !== undefined ? { weight_g } : {}),
+    selectedOptionIds,
+    note,
+  }));
+
+  const hasInvalidItem = items.some((item) => {
+    if (typeof item.menuItemId !== 'string' || !Array.isArray(item.selectedOptionIds) || typeof item.note !== 'string') {
+      return true;
+    }
+    const hasQty = item.quantity !== undefined;
+    const hasWeight = item.weight_g !== undefined;
+    if (!hasQty && !hasWeight) return true;
+    if (hasQty && (!Number.isInteger(item.quantity) || (item.quantity as number) < 1)) return true;
+    if (hasWeight && (!Number.isInteger(item.weight_g) || (item.weight_g as number) < 1)) return true;
+    return false;
+  });
+
+  if (hasInvalidItem) {
     return NextResponse.json({ error: 'Invalid item payload' }, { status: 400 });
   }
 

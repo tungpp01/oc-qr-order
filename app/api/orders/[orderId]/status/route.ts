@@ -7,8 +7,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ or
   const supabase = await requireAdmin(request);
   if (!supabase) return NextResponse.json({ error: 'Admin authentication required' }, { status: 401 });
   let body: { status?: string; cancel_reason?: string };
-  try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
-  if (!body.status || !statuses.includes(body.status)) return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
+  if (!body.status || !statuses.includes(body.status)) {
+    return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
+  }
 
   const updatePayload: { status: string; cancel_reason?: string } = { status: body.status };
   if (body.status === 'cancelled') {
@@ -21,6 +27,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ or
 
   const { orderId } = await params;
   const { data, error } = await supabase.from('orders').update(updatePayload).eq('id', orderId).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) {
+    const msg = error.message.toLowerCase();
+    const status = msg.includes('not weighed') ? 409 : 403;
+    return NextResponse.json({ error: error.message }, { status });
+  }
   return NextResponse.json(data);
 }

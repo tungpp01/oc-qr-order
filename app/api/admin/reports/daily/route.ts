@@ -32,7 +32,9 @@ export async function GET(request: Request) {
 
   const { data, error } = await supabase
     .from('orders')
-    .select('id,status,total_amount,created_at,order_items(menu_item_id,quantity,line_total,menu_items(name))')
+    .select(
+      'id,status,total_amount,created_at,order_items(menu_item_id,quantity,ordered_weight_g,actual_weight_g,is_estimated,line_total,menu_items(name,sale_unit))'
+    )
     .gte('created_at', startIso)
     .lte('created_at', endIso)
     .order('created_at', { ascending: true });
@@ -47,8 +49,11 @@ export async function GET(request: Request) {
     order_items?: Array<{
       menu_item_id: string;
       quantity: number;
+      ordered_weight_g?: number | null;
+      actual_weight_g?: number | null;
+      is_estimated?: boolean | null;
       line_total: number | null;
-      menu_items?: { name: string } | { name: string }[] | null;
+      menu_items?: { name: string; sale_unit?: string } | { name: string; sale_unit?: string }[] | null;
     }>;
   };
 
@@ -63,7 +68,18 @@ export async function GET(request: Request) {
     order_count: 0,
   }));
 
-  const itemAgg = new Map<string, { menu_item_id: string; name: string; quantity: number; revenue: number }>();
+  const itemAgg = new Map<
+    string,
+    {
+      menu_item_id: string;
+      name: string;
+      sale_unit: 'portion' | 'weight';
+      quantity: number;
+      total_weight_g: number;
+      total_weight_kg: number;
+      revenue: number;
+    }
+  >();
 
   for (const order of orders) {
     if (order.status === 'cancelled') {
@@ -83,14 +99,24 @@ export async function GET(request: Request) {
 
       for (const oi of order.order_items ?? []) {
         const joined = oi.menu_items;
-        const name = Array.isArray(joined) ? (joined[0]?.name ?? 'Món ăn') : (joined?.name ?? 'Món ăn');
+        const first = Array.isArray(joined) ? joined[0] : joined;
+        const name = first?.name ?? 'Món ăn';
+        const isWeight = oi.ordered_weight_g != null || first?.sale_unit === 'weight';
+        const saleUnit: 'portion' | 'weight' = isWeight ? 'weight' : 'portion';
+        const effectiveWeightG = isWeight ? (oi.actual_weight_g ?? oi.ordered_weight_g ?? 0) : 0;
+
         const existing = itemAgg.get(oi.menu_item_id) ?? {
           menu_item_id: oi.menu_item_id,
           name,
+          sale_unit: saleUnit,
           quantity: 0,
+          total_weight_g: 0,
+          total_weight_kg: 0,
           revenue: 0,
         };
         existing.quantity += oi.quantity;
+        existing.total_weight_g += effectiveWeightG;
+        existing.total_weight_kg = Math.round(existing.total_weight_g / 10) / 100;
         existing.revenue += oi.line_total ?? 0;
         itemAgg.set(oi.menu_item_id, existing);
       }
@@ -98,7 +124,7 @@ export async function GET(request: Request) {
   }
 
   const topItems = [...itemAgg.values()]
-    .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
+    .sort((a, b) => b.revenue - a.revenue || b.total_weight_g - a.total_weight_g || b.quantity - a.quantity)
     .slice(0, 10);
 
   return NextResponse.json({
