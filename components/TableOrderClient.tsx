@@ -332,12 +332,15 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
       .filter((cat) => cat.menu_items.length > 0);
   }, [categories, activeCategoryId, searchQuery]);
 
-  const isTableOpen = table?.is_open !== false;
+  const isTableOpen = table?.is_open === true;
+  const autoOpenEnabled = table?.auto_open_enabled !== false;
+  const sessionStatus = table?.session_status ?? (isTableOpen ? 'active' : 'closed');
+  const isPendingConfirmation = sessionStatus === 'pending';
   const isOrderingEnabled = table?.ordering_enabled !== false;
-  const canPlaceOrder = isTableOpen && isOrderingEnabled;
+  const canPlaceOrder = (isTableOpen || autoOpenEnabled) && isOrderingEnabled;
 
   const handleSelectDish = (item: MenuItem) => {
-    if (!isTableOpen) {
+    if (!isTableOpen && !autoOpenEnabled) {
       showToast('Bàn chưa được mở. Vui lòng bấm "Gọi NV" để mở bàn!');
       return;
     }
@@ -422,7 +425,7 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
       idempotencyKeyRef.current = null;
       setCart([]);
       setCartOpen(false);
-      await Promise.all([fetchOrders(true), fetchBillData(true)]);
+      await Promise.all([refreshTableStatus(), fetchOrders(true), fetchBillData(true)]);
       setActiveTab('orders');
       showToast('Đã gửi order xuống bếp thành công!');
     } catch (err) {
@@ -629,8 +632,8 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
         </div>
       </header>
 
-      {/* Banner: Table session is NOT open */}
-      {!isTableOpen && (
+      {/* Banner: Table session is NOT open (manual mode only) */}
+      {!isTableOpen && !autoOpenEnabled && (
         <div className="max-w-lg mx-auto px-4 pt-3">
           <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 space-y-2.5 text-amber-950">
             <div className="flex items-start gap-2.5">
@@ -650,6 +653,21 @@ export function TableOrderClient({ token, initialTab = 'menu' }: TableOrderClien
               <BellRing className="w-4 h-4" />
               <span>Gọi nhân viên mở bàn</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Banner: Pending staff confirmation (auto-open mode after 1st order) */}
+      {isPendingConfirmation && (
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex items-start gap-2.5 text-amber-950">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-base font-extrabold">Đang chờ nhân viên xác nhận bàn</p>
+              <p className="text-sm text-amber-900 mt-0.5">
+                Đơn đầu tiên đã được gửi xuống bếp. Sau khi nhân viên nhận đơn, bạn có thể gọi thêm món bất kỳ lúc nào.
+              </p>
+            </div>
           </div>
         </div>
       )}

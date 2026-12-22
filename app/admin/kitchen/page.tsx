@@ -24,6 +24,7 @@ import {
   fetchAdminTableRequests,
   fetchShopSettings,
   isMockEnabled,
+  rejectAdminTableSession,
   updateAdminSettings,
   updateOrderStatus,
 } from '@/lib/api-client';
@@ -64,6 +65,35 @@ function playKitchenChime() {
   }
 }
 
+function playNewTableChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    // Distinct 3-note ascending chime (C6 -> E6 -> G6) for brand-new pending tables
+    const notes = [1046.5, 1318.5, 1567.98];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.32, now + idx * 0.12 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.12);
+      osc.stop(now + idx * 0.12 + 0.35);
+    });
+  } catch {
+    // ignore autoplay restriction
+  }
+}
+
 export default function AdminKitchenPage() {
   const { session } = useAdminAuth();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -75,6 +105,7 @@ export default function AdminKitchenPage() {
   const [orderingEnabled, setOrderingEnabled] = useState(true);
   const [togglingOrdering, setTogglingOrdering] = useState(false);
   const [cancelModal, setCancelModal] = useState<{ orderId: string; tableNumber: number; reason: string } | null>(null);
+  const [rejectModal, setRejectModal] = useState<{ sessionId: string; tableNumber: number; reason: string } | null>(null);
   const [realtimeLive, setRealtimeLive] = useState(false);
   const [lastSync, setLastSync] = useState<string | null>(null);
 
@@ -94,11 +125,15 @@ export default function AdminKitchenPage() {
 
         // Trigger chime when a brand new 'new' order arrives after initial load
         if (hasLoadedOnceRef.current && soundEnabled) {
-          const hasNewOrder = orderList.some(
+          const freshNewOrders = orderList.filter(
             (o) => o.status === 'new' && !knownOrderIdsRef.current.has(o.id)
           );
-          if (hasNewOrder) {
-            playKitchenChime();
+          if (freshNewOrders.length > 0) {
+            if (freshNewOrders.some((o) => o.is_new_table)) {
+              playNewTableChime();
+            } else {
+              playKitchenChime();
+            }
           }
         }
         knownOrderIdsRef.current = new Set(orderList.map((o) => o.id));
@@ -130,6 +165,9 @@ export default function AdminKitchenPage() {
       channel = supabase
         .channel('admin-kitchen-live')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+          loadKitchenData(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'table_sessions' }, () => {
           loadKitchenData(true);
         })
         .on(
@@ -199,6 +237,25 @@ export default function AdminKitchenPage() {
     await handleTransitionOrder(id, 'cancelled', trimmed);
   };
 
+  const handleConfirmRejectSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectModal) return;
+    const trimmed = rejectModal.reason.trim();
+    if (!trimmed) return;
+    const { sessionId } = rejectModal;
+    setRejectModal(null);
+    setBusyId(sessionId);
+    setError(null);
+    try {
+      await rejectAdminTableSession(session.accessToken, sessionId, trimmed);
+      await loadKitchenData(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể từ chối bàn mới.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleCompleteRequest = async (requestId: string) => {
     setBusyId(requestId);
     setError(null);
@@ -246,10 +303,15 @@ export default function AdminKitchenPage() {
               : 'bg-amber-500 text-stone-950'
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <span className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Bàn {String(order.tables?.table_number ?? '?').padStart(2, '0')}
             </span>
+            {order.is_new_table && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-300 text-stone-950 text-xs font-black uppercase tracking-wider shadow animate-pulse">
+                BÀN MỚI
+              </span>
+            )}
           </div>
           <div className="text-right">
             <p className="text-sm font-extrabold">{formatTime(order.created_at)}</p>
@@ -331,7 +393,24 @@ export default function AdminKitchenPage() {
             </button>
           )}
 
-          {canCancel && (
+          {order.is_new_table && order.session_id ? (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() =>
+                setRejectModal({
+                  sessionId: order.session_id!,
+                  tableNumber: order.tables?.table_number ?? 0,
+                  reason: 'Bàn không có khách',
+                })
+              }
+              title="Từ chối bàn mới & hủy đơn"
+              className="h-14 px-4 rounded-xl bg-white hover:bg-red-50 border-2 border-red-300 text-red-700 font-extrabold text-base transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              <XCircle className="w-5 h-5" />
+              <span>Từ chối</span>
+            </button>
+          ) : canCancel ? (
             <button
               type="button"
               disabled={isBusy}
@@ -348,7 +427,7 @@ export default function AdminKitchenPage() {
               <XCircle className="w-5 h-5" />
               <span>Hủy</span>
             </button>
-          )}
+          ) : null}
         </div>
       </article>
     );
@@ -618,6 +697,83 @@ export default function AdminKitchenPage() {
           )}
         </section>
       </div>
+
+      {/* Admin Reject Pending Table Session Modal */}
+      {rejectModal && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4"
+          onClick={() => setRejectModal(null)}
+        >
+          <form
+            onSubmit={handleConfirmRejectSession}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-3xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-extrabold text-stone-900">
+                Từ chối Bàn {String(rejectModal.tableNumber).padStart(2, '0')} (Bàn mới)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setRejectModal(null)}
+                className="w-9 h-9 rounded-full bg-stone-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-stone-600">
+              Từ chối sẽ đóng phiên bàn và hủy toàn bộ order của phiên này. Chọn hoặc nhập lý do:
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {['Bàn không có khách', 'Order nhầm', 'Khác'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() =>
+                    setRejectModal((prev) =>
+                      prev ? { ...prev, reason: preset === 'Khác' ? '' : preset } : null
+                    )
+                  }
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${
+                    rejectModal.reason === preset
+                      ? 'bg-red-600 text-white'
+                      : 'bg-stone-100 hover:bg-red-50 text-stone-700 hover:text-red-700'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              required
+              maxLength={200}
+              value={rejectModal.reason}
+              onChange={(e) =>
+                setRejectModal((prev) => (prev ? { ...prev, reason: e.target.value } : null))
+              }
+              placeholder="Nhập lý do từ chối..."
+              className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-sm"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRejectModal(null)}
+                className="h-11 px-4 rounded-xl bg-stone-100 font-bold text-sm"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={!rejectModal.reason.trim()}
+                className="h-11 px-5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm disabled:opacity-50"
+              >
+                Xác nhận từ chối
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Admin Cancel Reason Modal */}
       {cancelModal && (

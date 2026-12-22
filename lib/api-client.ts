@@ -231,6 +231,9 @@ export async function updateAdminSettingsFull(
   payload: Partial<{
     ordering_enabled: boolean;
     service_fee_percent: number;
+    auto_open_enabled: boolean;
+    pending_max_items: number;
+    session_idle_hours: number;
     bank_bin: string;
     bank_name: string;
     bank_account_number: string;
@@ -247,6 +250,19 @@ export async function updateAdminSettingsFull(
     body: JSON.stringify(payload),
   });
   return parseJsonOrThrow<ShopSettings>(res);
+}
+
+export async function rejectAdminTableSession(
+  accessToken: string,
+  sessionId: string,
+  reason: string
+): Promise<{ id: string; status: string; close_reason: string }> {
+  const res = await fetch(`/api/admin/sessions/${encodeURIComponent(sessionId)}/reject`, {
+    method: 'POST',
+    headers: adminHeaders(accessToken),
+    body: JSON.stringify({ reason }),
+  });
+  return parseJsonOrThrow(res);
 }
 
 export async function finalizeAdminSessionBill(

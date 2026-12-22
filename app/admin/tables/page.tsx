@@ -406,32 +406,48 @@ export default function AdminTablesPage() {
               busyId === `dl-${table.id}` ||
               busyId === `sess-${table.id}`;
             const tableLabel = `Bàn ${String(table.table_number).padStart(2, '0')}`;
-            const isOpen = Boolean(table.is_open);
+            const sessionStatus = table.session_status ?? (table.is_open ? 'active' : 'closed');
+            const isOpen = sessionStatus === 'active' || sessionStatus === 'pending';
+            const isPending = sessionStatus === 'pending';
 
             return (
               <article
                 key={table.id}
                 className={`bg-white rounded-2xl border-2 shadow-sm overflow-hidden flex flex-col ${
-                  isOpen ? 'border-herb-600' : 'border-stone-200'
+                  isPending
+                    ? 'border-amber-500'
+                    : isOpen
+                      ? 'border-herb-600'
+                      : 'border-stone-200'
                 }`}
               >
                 <div
                   className={`px-4 py-3 flex items-center justify-between ${
-                    isOpen ? 'bg-herb-700 text-white' : 'bg-stone-900 text-white'
+                    isPending
+                      ? 'bg-amber-500 text-stone-950'
+                      : isOpen
+                        ? 'bg-herb-700 text-white'
+                        : 'bg-stone-900 text-white'
                   }`}
                 >
                   <div>
                     <h2 className="text-xl font-extrabold leading-tight">{tableLabel}</h2>
                     <p className="text-[11px] font-bold opacity-90">
-                      {isOpen
-                        ? `Đang mở${table.opened_at ? ` • ${formatTime(table.opened_at)}` : ''}`
-                        : 'Đang đóng'}
+                      {isPending
+                        ? `Chờ xác nhận${table.opened_at ? ` • ${formatTime(table.opened_at)}` : ''}`
+                        : isOpen
+                          ? `Đang phục vụ${table.opened_at ? ` • ${formatTime(table.opened_at)}` : ''}`
+                          : 'Đang đóng'}
                     </p>
                   </div>
                   <Link
                     href={`/b/${table.token}`}
                     target="_blank"
-                    className="text-xs font-bold text-amber-200 hover:text-white inline-flex items-center gap-1"
+                    className={`text-xs font-bold inline-flex items-center gap-1 ${
+                      isPending
+                        ? 'text-stone-950 hover:underline'
+                        : 'text-amber-200 hover:text-white'
+                    }`}
                   >
                     <span>Mở thử</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -440,7 +456,28 @@ export default function AdminTablesPage() {
 
                 {/* Open / Close Session primary button */}
                 <div className="px-4 pt-3.5">
-                  {isOpen ? (
+                  {isPending ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleOpenTable(table)}
+                        className="h-11 rounded-xl bg-herb-700 hover:bg-herb-600 text-white font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-sm transition disabled:opacity-50"
+                      >
+                        <DoorOpen className="w-4 h-4" />
+                        <span>Xác nhận mở</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleCloseTable(table)}
+                        className="h-11 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                      >
+                        <DoorClosed className="w-4 h-4" />
+                        <span>Đóng bàn</span>
+                      </button>
+                    </div>
+                  ) : isOpen ? (
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"

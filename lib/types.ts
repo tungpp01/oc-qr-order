@@ -5,14 +5,20 @@ export type OptionGroup = 'spice' | 'sauce' | 'preparation';
 export type TableRequestType = 'call_staff' | 'request_payment';
 export type TableRequestStatus = 'open' | 'done';
 
+export type SessionStatus = 'pending' | 'active' | 'closed';
+
 export interface TableInfo {
   id?: string;
   table_number: number;
   token?: string;
   is_open?: boolean;
+  session_status?: SessionStatus;
   session_id?: string | null;
   opened_at?: string | null;
   ordering_enabled?: boolean;
+  auto_open_enabled?: boolean;
+  pending_max_items?: number;
+  session_idle_hours?: number;
 }
 
 export interface AdminTable {
@@ -24,6 +30,7 @@ export interface AdminTable {
 export interface AdminTableWithQr extends AdminTable {
   url: string;
   is_open?: boolean;
+  session_status?: SessionStatus;
   session_id?: string | null;
   opened_at?: string | null;
   open_bill_id?: string | null;
@@ -100,6 +107,8 @@ export interface OrderItemRecord {
 export interface OrderRecord {
   id: string;
   session_id?: string | null;
+  session_status?: SessionStatus | null;
+  is_new_table?: boolean;
   table_id?: string;
   status: OrderStatus;
   cancel_reason?: string;
@@ -122,6 +131,9 @@ export interface TableBillRecord {
 export interface ShopSettings {
   ordering_enabled: boolean;
   service_fee_percent?: number;
+  auto_open_enabled?: boolean;
+  pending_max_items?: number;
+  session_idle_hours?: number;
   bank_bin?: string;
   bank_name?: string;
   bank_account_number?: string;

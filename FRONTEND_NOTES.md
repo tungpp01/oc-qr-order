@@ -115,3 +115,16 @@
   4. **Hóa đơn & VietQR phía khách (`/b/[token]/bill`)**: ĐẠT — hiển thị đầy đủ món, giảm giá, phí dịch vụ, `TỔNG CỘNG 231.000đ`, ảnh mã VietQR lớn, tên ngân hàng, số tài khoản + nút `"Sao chép"`, nội dung CK `SANGOC B01 0001`.
   5. **Trang in nhiệt khổ 80mm (`/admin/bills/[id]/print`) & Thanh toán**: ĐẠT — CSS `@page { size: 80mm auto; margin: 0; }`, hiển thị đầu trang `"Sáng Ốc"`, bàn, mã bill, bảng món, tạm tính/giảm giá/phí dịch vụ/TỔNG, QR rộng `50mm`, `"Quét mã để chuyển khoản"`, lời cảm ơn, nút `"In bill (80mm)"`; bấm `"Đã TT (Chuyển khoản)"` chuyển trạng thái bill + order sang `paid` và tự đóng phiên bàn.
   6. **Báo cáo ngày tách Tiền mặt / Chuyển khoản (`/admin/reports`)**: ĐẠT — hiển thị `Tổng doanh thu (Bill Paid): 231.000đ` và `TM: 0đ (0)` / `CK: 231.000đ (1)`; đã xóa sạch thông tin ngân hàng thử nghiệm sau khi kiểm thử.
+
+## 9. Kết quả kiểm thử cơ chế Tự mở phiên bàn (`pending | active | closed`)
+- **Kiểm tra tĩnh & Test**:
+  - `npx tsc --noEmit`: **0 lỗi**.
+  - `npm test` (với `SUPABASE_TEST_ALLOW=true` trên Supabase dev): **52/52 passed, 0 skipped** (gồm test race 2 khách gửi cùng lúc, giới hạn món khi `pending`, chặn đơn thứ 2, nhận đơn kích hoạt `active`, `reject` hủy đơn & đóng phiên, tự hết hạn phiên lười theo `session_idle_hours`, RLS cô lập phiên cũ, và chế độ thủ công khi `auto_open_enabled = false`).
+  - `npm run build`: **thành công** (28 route/page).
+- **Kiểm thử luồng đầu cuối live (`NEXT_PUBLIC_USE_MOCK=false`, `http://localhost:3011`)**:
+  1. Quét `/b/[token]` khi bàn đang đóng và `auto_open_enabled = true`: vào thẳng menu (không hiện màn hình chặn `"Bàn chưa được mở"`).
+  2. Gửi order đầu tiên (`201`): tự tạo phiên `pending` và hiển thị banner `"Đang chờ nhân viên xác nhận bàn"`.
+  3. Gửi order thứ hai khi còn `pending`: bị chặn (`409`) với thông báo từ server `"Bàn đang chờ nhân viên xác nhận, chưa thể gửi thêm order."`.
+  4. Màn hình bếp `/admin/kitchen`: nhận cờ `is_new_table = true`, hiển thị nhãn nổi bật **`BÀN MỚI`**, phát âm báo riêng (`playNewTableChime`), có nút **"Từ chối"** với lý do chọn nhanh (`Bàn không có khách`, `Order nhầm`, `Khác`). Bấm **"Nhận làm"** chuyển phiên sang `active` trong cùng transaction; banner chờ trên trang khách tự ẩn qua Realtime.
+  5. Gửi thêm order thứ hai khi phiên `active` (`201`), phục vụ → chốt bill → thanh toán tiền mặt → phiên đóng `closed` → quét lại `/b/[token]` bắt đầu phiên mới sạch (`0` đơn cũ).
+  6. `/admin/tables` hiển thị 3 màu trạng thái (`Chờ xác nhận` màu vàng, `Đang phục vụ` màu xanh, `Đang đóng` màu xám) kèm nút mở/đóng bàn thủ công; `/admin/settings` có công tắc `auto_open_enabled`, `session_idle_hours` và `pending_max_items`.

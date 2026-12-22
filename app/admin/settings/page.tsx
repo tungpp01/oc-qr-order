@@ -18,6 +18,9 @@ export default function AdminSettingsPage() {
   const [bankAccountName, setBankAccountName] = useState('');
   const [transferPrefix, setTransferPrefix] = useState('SANGOC');
   const [serviceFeePercent, setServiceFeePercent] = useState('0');
+  const [autoOpenEnabled, setAutoOpenEnabled] = useState(true);
+  const [pendingMaxItems, setPendingMaxItems] = useState('20');
+  const [sessionIdleHours, setSessionIdleHours] = useState('4');
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -34,6 +37,9 @@ export default function AdminSettingsPage() {
       setBankAccountName(data.bank_account_name ?? '');
       setTransferPrefix(data.transfer_prefix || 'SANGOC');
       setServiceFeePercent(String(data.service_fee_percent ?? 0));
+      setAutoOpenEnabled(data.auto_open_enabled !== false);
+      setPendingMaxItems(String(data.pending_max_items ?? 20));
+      setSessionIdleHours(String(data.session_idle_hours ?? 4));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể tải cấu hình quán.');
     } finally {
@@ -51,6 +57,8 @@ export default function AdminSettingsPage() {
     setError(null);
     try {
       const fee = Math.max(0, Math.min(100, Number.parseInt(serviceFeePercent, 10) || 0));
+      const maxPending = Math.max(1, Math.min(500, Number.parseInt(pendingMaxItems, 10) || 20));
+      const idleHrs = Math.max(1, Math.min(72, Number.parseInt(sessionIdleHours, 10) || 4));
       const selectedBank = VIETQR_BANKS.find((b) => b.bin === bankBin);
       const saved = await updateAdminSettingsFull(session.accessToken, {
         bank_bin: bankBin,
@@ -59,11 +67,17 @@ export default function AdminSettingsPage() {
         bank_account_name: bankAccountName.trim(),
         transfer_prefix: transferPrefix.trim() || 'SANGOC',
         service_fee_percent: fee,
+        auto_open_enabled: autoOpenEnabled,
+        pending_max_items: maxPending,
+        session_idle_hours: idleHrs,
       });
       setTransferPrefix(saved.transfer_prefix || 'SANGOC');
       setBankAccountName(saved.bank_account_name ?? '');
       setServiceFeePercent(String(saved.service_fee_percent ?? 0));
-      notify('Đã lưu cấu hình nhận tiền & phí dịch vụ!');
+      setAutoOpenEnabled(saved.auto_open_enabled !== false);
+      setPendingMaxItems(String(saved.pending_max_items ?? 20));
+      setSessionIdleHours(String(saved.session_idle_hours ?? 4));
+      notify('Đã lưu cấu hình quán thành công!');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể lưu cấu hình.');
     } finally {
@@ -191,6 +205,64 @@ export default function AdminSettingsPage() {
                 onChange={(e) => setServiceFeePercent(e.target.value)}
                 className="w-32 h-11 px-3.5 rounded-xl border border-stone-300 text-base font-extrabold"
               />
+            </div>
+          </div>
+
+          <hr className="border-stone-200" />
+
+          <div className="space-y-4">
+            <h2 className="text-lg font-extrabold text-stone-900">
+              Phiên bàn tự động (Auto-open)
+            </h2>
+
+            <label className="flex items-start gap-3 p-3.5 rounded-2xl border border-stone-200 bg-stone-50 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoOpenEnabled}
+                onChange={(e) => setAutoOpenEnabled(e.target.checked)}
+                className="w-5 h-5 mt-0.5 accent-brand-600"
+              />
+              <div>
+                <p className="text-sm font-extrabold text-stone-900">
+                  Tự mở bàn khi khách gửi order
+                </p>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Khi bật: khách quét QR vào thẳng menu và gửi đơn đầu tiên (bàn sang trạng thái chờ xác nhận). Khi tắt: nhân viên phải mở bàn thủ công tại /admin/tables.
+                </p>
+              </div>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="session-idle-hours" className="block text-sm font-bold text-stone-700 mb-1">
+                  Số giờ hết hạn phiên không hoạt động
+                </label>
+                <input
+                  id="session-idle-hours"
+                  type="number"
+                  min={1}
+                  max={72}
+                  step={1}
+                  value={sessionIdleHours}
+                  onChange={(e) => setSessionIdleHours(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-base font-extrabold"
+                />
+              </div>
+              <div>
+                <label htmlFor="pending-max-items" className="block text-sm font-bold text-stone-700 mb-1">
+                  Giới hạn số món khi chờ xác nhận
+                </label>
+                <input
+                  id="pending-max-items"
+                  type="number"
+                  min={1}
+                  max={500}
+                  step={1}
+                  value={pendingMaxItems}
+                  onChange={(e) => setPendingMaxItems(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl border border-stone-300 text-base font-extrabold"
+                />
+              </div>
             </div>
           </div>
 

@@ -109,6 +109,12 @@ export function mapApiErrorToVietnamese(status: number, rawMessage?: string): st
   if (status === 503 || msg.includes('temporarily disabled')) {
     return 'Quán đang tạm ngừng nhận order mới. Vui lòng thử lại sau ít phút hoặc gọi nhân viên.';
   }
+  if (status === 409 && (msg.includes('pending staff confirmation') || msg.includes('chờ nhân viên xác nhận'))) {
+    return cleanRaw || 'Bàn đang chờ nhân viên xác nhận, chưa thể gửi thêm order.';
+  }
+  if (msg.includes('pending session allows at most')) {
+    return `Bàn mới chờ xác nhận chỉ cho đặt tối đa theo giới hạn cho phép (${cleanRaw}).`;
+  }
   if (status === 409 && msg.includes('bill already finalized')) {
     return 'Bàn này đã chốt hóa đơn nên không thể đặt thêm món trong phiên hiện tại.';
   }
