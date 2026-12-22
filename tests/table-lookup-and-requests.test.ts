@@ -32,16 +32,20 @@ describe('table lookup and table-request notes', () => {
 
   it('returns public table status without leaking internal id or token', async () => {
     tableMaybeSingle.mockResolvedValueOnce({ data: { table_number: 7, id: 'internal-id', token: validToken }, error: null });
-    sessionMaybeSingle.mockResolvedValueOnce({ data: { id: 'sess-7', opened_at: '2026-12-20T01:00:00Z' }, error: null });
-    settingsMaybeSingle.mockResolvedValueOnce({ data: { ordering_enabled: true }, error: null });
+    sessionMaybeSingle.mockResolvedValueOnce({ data: { id: 'sess-7', status: 'active', opened_at: '2026-12-20T01:00:00Z' }, error: null });
+    settingsMaybeSingle.mockResolvedValueOnce({ data: { ordering_enabled: true, auto_open_enabled: true, pending_max_items: 20, session_idle_hours: 4 }, error: null });
     const response = await GET(new Request(`http://localhost/api/tables/${validToken}`), { params: Promise.resolve({ token: validToken }) });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       table_number: 7,
       is_open: true,
+      session_status: 'active',
       session_id: 'sess-7',
       opened_at: '2026-12-20T01:00:00Z',
       ordering_enabled: true,
+      auto_open_enabled: true,
+      pending_max_items: 20,
+      session_idle_hours: 4,
     });
   });
 

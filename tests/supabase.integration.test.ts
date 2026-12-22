@@ -170,10 +170,6 @@ run('Supabase integration', () => {
     const { error: forceCloseErr } = await service.rpc('close_table_session', { p_table_id: isoTable.id, p_force: true, p_reason: 'Đổi ca test' });
     expect(forceCloseErr).toBeNull();
 
-    // Closed table rejects new orders
-    const { error: closedOrderErr } = await createOrder(isoTable.token, [{ menuItemId: itemId, quantity: 1 }]);
-    expect(closedOrderErr?.message).toContain('table session is not open');
-
     // Re-open a brand new session on the same table -> guest MUST NOT see oldOrder
     await openSession(isoTable.id);
     const { data: visibleOrders, error: visErr } = await tableClient(isoTable.token, anonKey).from('orders').select('id');
@@ -289,4 +285,125 @@ run('Supabase integration', () => {
       }
     }
   });
+  it('handles auto-open sessions: lazy open, 2-guest race, pending limits, activate on preparing, reject, idle expiry, and manual mode', async () => {
+    const { data: autoTable, error: atErr } = await service
+      .from('tables')
+      .insert({ table_number: 960000 + (Date.now() % 10000) })
+      .select()
+      .single();
+    if (atErr) throw atErr;
+    createdTableIds.push(autoTable.id);
+
+    const { data: origSettings } = await service
+      .from('settings')
+      .select('auto_open_enabled,pending_max_items,session_idle_hours')
+      .eq('id', 1)
+      .single();
+
+    await service
+      .from('settings')
+      .update({ auto_open_enabled: true, pending_max_items: 20, session_idle_hours: 4 })
+      .eq('id', 1);
+
+    try {
+      // 1) Exceeding pending_max_items (21 > 20) is rejected and creates NO session
+      const { error: tooManyErr } = await createOrder(autoTable.token, [{ menuItemId: itemId, quantity: 21 }]);
+      expect(tooManyErr?.message).toContain('at most 20 items');
+      const { data: noSess } = await service.from('table_sessions').select('id').eq('table_id', autoTable.id);
+      expect(noSess ?? []).toHaveLength(0);
+
+      // 2) Race: two concurrent guests submit first order at the same time -> only 1 pending session created, 1 succeeds, 1 blocked
+      const [r1, r2] = await Promise.all([
+        createOrder(autoTable.token, [{ menuItemId: itemId, quantity: 2 }]),
+        createOrder(autoTable.token, [{ menuItemId: itemId, quantity: 1 }]),
+      ]);
+      const successes = [r1, r2].filter((r) => !r.error);
+      const failures = [r1, r2].filter((r) => r.error);
+      expect(successes).toHaveLength(1);
+      expect(failures).toHaveLength(1);
+      expect(failures[0].error?.message).toContain('pending staff confirmation');
+
+      const { data: openSessions } = await service
+        .from('table_sessions')
+        .select('id,status')
+        .eq('table_id', autoTable.id)
+        .is('closed_at', null);
+      expect(openSessions).toHaveLength(1);
+      expect(openSessions![0].status).toBe('pending');
+      const sess1Id = openSessions![0].id;
+      createdSessionIds.push(sess1Id);
+
+      // 3) Rejecting pending session cancels its order with reason and closes session
+      const { data: rejectedSess, error: rejErr } = await service.rpc('reject_table_session', {
+        p_session_id: sess1Id,
+        p_reason: 'Bàn không có khách',
+      });
+      expect(rejErr).toBeNull();
+      expect(rejectedSess.status).toBe('closed');
+      const { data: cancelledOrd } = await service
+        .from('orders')
+        .select('status,cancel_reason')
+        .eq('id', successes[0].data.id)
+        .single();
+      expect(cancelledOrd).toMatchObject({ status: 'cancelled', cancel_reason: 'Bàn không có khách' });
+
+      // 4) Next order creates a fresh pending session; moving order new -> preparing atomically activates session
+      const { data: ord2, error: o2Err } = await createOrder(autoTable.token, [{ menuItemId: itemId, quantity: 1 }]);
+      expect(o2Err).toBeNull();
+      createdSessionIds.push(ord2.session_id);
+
+      expect((await service.from('orders').update({ status: 'preparing' }).eq('id', ord2.id)).error).toBeNull();
+      const { data: activeSess } = await service
+        .from('table_sessions')
+        .select('status')
+        .eq('id', ord2.session_id)
+        .single();
+      expect(activeSess?.status).toBe('active');
+
+      // Now second order succeeds in active session
+      const { data: ord3, error: o3Err } = await createOrder(autoTable.token, [{ menuItemId: itemId, quantity: 1 }]);
+      expect(o3Err).toBeNull();
+
+      // 5) Lazy idle expiration: settle orders -> backdate last_activity_at 5 hours ago -> next order expires old session & creates new one
+      await service.from('orders').update({ status: 'served' }).eq('id', ord2.id);
+      await service.from('orders').update({ status: 'paid' }).eq('id', ord2.id);
+      await service.from('orders').update({ status: 'preparing' }).eq('id', ord3.id);
+      await service.from('orders').update({ status: 'served' }).eq('id', ord3.id);
+      await service.from('orders').update({ status: 'paid' }).eq('id', ord3.id);
+
+      const fiveHoursAgo = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
+      await service.from('table_sessions').update({ last_activity_at: fiveHoursAgo }).eq('id', ord2.session_id);
+
+      const { data: ordNewSess, error: newSessErr } = await createOrder(autoTable.token, [{ menuItemId: itemId, quantity: 1 }]);
+      expect(newSessErr).toBeNull();
+      expect(ordNewSess.session_id).not.toBe(ord2.session_id);
+      createdSessionIds.push(ordNewSess.session_id);
+
+      const { data: expiredSess } = await service
+        .from('table_sessions')
+        .select('status,close_reason')
+        .eq('id', ord2.session_id)
+        .single();
+      expect(expiredSess).toMatchObject({ status: 'closed', close_reason: 'auto_expired_idle' });
+
+      // RLS: guest in new session cannot see old expired session's orders
+      const { data: guestOrders } = await tableClient(autoTable.token, anonKey).from('orders').select('id');
+      expect((guestOrders ?? []).some((o: { id: string }) => o.id === ord2.id)).toBe(false);
+
+      // 6) Manual mode (auto_open_enabled = false): close session, then order MUST be rejected
+      await service.rpc('reject_table_session', { p_session_id: ordNewSess.session_id, p_reason: 'Cleanup' });
+      await service.from('settings').update({ auto_open_enabled: false }).eq('id', 1);
+      const { error: manualErr } = await createOrder(autoTable.token, [{ menuItemId: itemId, quantity: 1 }]);
+      expect(manualErr?.message).toContain('table session is not open');
+    } finally {
+      await service
+        .from('settings')
+        .update({
+          auto_open_enabled: origSettings?.auto_open_enabled ?? true,
+          pending_max_items: origSettings?.pending_max_items ?? 20,
+          session_idle_hours: origSettings?.session_idle_hours ?? 4,
+        })
+        .eq('id', 1);
+    }
+  }, 20000);
 });

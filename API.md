@@ -90,3 +90,18 @@ Rules:
 - `POST /api/admin/bills/:billId/pay` atomically marks the bill `paid`, transitions active session orders to `paid`, and closes the table session. Paid or void bills are immutable at the database trigger level.
 - VietQR payload is generated server-side following EMVCo / NAPAS 247 (`QRIBFTTA`) with CRC-16/CCITT-FALSE and ASCII transfer content `<= 25` characters (`<prefix> B<tableNo> <billCode>`).
 - `GET /api/admin/reports/daily?date=YYYY-MM-DD` computes revenue from `paid` bills in `Asia/Ho_Chi_Minh`, returning `total_revenue`, `cash_revenue`, `transfer_revenue`, `paid_bill_count`, `cash_bill_count`, `transfer_bill_count`, `top_items`, and `hourly_revenue`.
+
+## Auto-open table sessions (`pending` | `active` | `closed`)
+
+- `table_sessions.status`: `"pending"` | `"active"` | `"closed"`.
+- `settings` includes `auto_open_enabled` (default `true`), `pending_max_items` (default `20`), and `session_idle_hours` (default `4`).
+- `GET /api/tables/:token` returns `session_status` (`"pending" | "active" | "closed"`), `auto_open_enabled`, `pending_max_items`, and `session_idle_hours` without creating a session.
+- `POST /api/orders`:
+  - When `auto_open_enabled = true` and the table has no non-closed session, atomically creates a `"pending"` session (protected by per-table advisory lock + unique open-session index) if total requested item quantity `<= pending_max_items`.
+  - While the session is `"pending"`, at most 1 non-cancelled order is allowed; a second order returns `409` (`"Bàn đang chờ nhân viên xác nhận, chưa thể gửi thêm order."`).
+  - When an `"active"` session has been idle longer than `session_idle_hours` with no `new`/`preparing`/`served` orders and no open bill, `POST /api/orders` lazily closes the stale session and opens a fresh `"pending"` session.
+  - When `auto_open_enabled = false`, behaves in manual-open mode (`409` if no open session).
+- `PATCH /api/orders/:orderId/status` (`new` -> `preparing`) atomically promotes a `"pending"` session to `"active"` in the same transaction.
+- `POST /api/admin/sessions/:sessionId/reject` (admin only): body `{"reason":"Bàn không có khách"}` (required). Cancels active orders in that session with `cancel_reason = reason`, voids any open bill, and closes the session.
+- `GET /api/admin/orders` includes `session_status` and `is_new_table` (`session_status === "pending"`) on each order.
+- `GET /api/admin/tables/qr` includes `session_status` (`"pending" | "active" | "closed"`).

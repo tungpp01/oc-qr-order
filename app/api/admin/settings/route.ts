@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase
     .from('settings')
     .select(
-      'ordering_enabled,service_fee_percent,bank_bin,bank_name,bank_account_number,bank_account_name,transfer_prefix,updated_at'
+      'ordering_enabled,service_fee_percent,auto_open_enabled,pending_max_items,session_idle_hours,bank_bin,bank_name,bank_account_number,bank_account_name,transfer_prefix,updated_at'
     )
     .eq('id', 1)
     .maybeSingle();
@@ -20,6 +20,9 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ordering_enabled: data?.ordering_enabled ?? true,
     service_fee_percent: data?.service_fee_percent ?? 0,
+    auto_open_enabled: data?.auto_open_enabled ?? true,
+    pending_max_items: data?.pending_max_items ?? 20,
+    session_idle_hours: data?.session_idle_hours ?? 4,
     bank_bin: data?.bank_bin ?? '',
     bank_name: data?.bank_name ?? '',
     bank_account_number: data?.bank_account_number ?? '',
@@ -38,6 +41,9 @@ export async function PATCH(request: Request) {
   let body: {
     ordering_enabled?: unknown;
     service_fee_percent?: unknown;
+    auto_open_enabled?: unknown;
+    pending_max_items?: unknown;
+    session_idle_hours?: unknown;
     bank_bin?: unknown;
     bank_name?: unknown;
     bank_account_number?: unknown;
@@ -72,6 +78,43 @@ export async function PATCH(request: Request) {
       );
     }
     updates.service_fee_percent = body.service_fee_percent;
+  }
+
+  if (body.auto_open_enabled !== undefined) {
+    if (typeof body.auto_open_enabled !== 'boolean') {
+      return NextResponse.json({ error: 'auto_open_enabled must be a boolean' }, { status: 400 });
+    }
+    updates.auto_open_enabled = body.auto_open_enabled;
+  }
+
+  if (body.pending_max_items !== undefined) {
+    if (
+      typeof body.pending_max_items !== 'number' ||
+      !Number.isInteger(body.pending_max_items) ||
+      body.pending_max_items < 1 ||
+      body.pending_max_items > 500
+    ) {
+      return NextResponse.json(
+        { error: 'pending_max_items must be an integer between 1 and 500' },
+        { status: 400 }
+      );
+    }
+    updates.pending_max_items = body.pending_max_items;
+  }
+
+  if (body.session_idle_hours !== undefined) {
+    if (
+      typeof body.session_idle_hours !== 'number' ||
+      !Number.isInteger(body.session_idle_hours) ||
+      body.session_idle_hours < 1 ||
+      body.session_idle_hours > 72
+    ) {
+      return NextResponse.json(
+        { error: 'session_idle_hours must be an integer between 1 and 72' },
+        { status: 400 }
+      );
+    }
+    updates.session_idle_hours = body.session_idle_hours;
   }
 
   if (body.bank_bin !== undefined) {
@@ -122,7 +165,7 @@ export async function PATCH(request: Request) {
     .update(updates)
     .eq('id', 1)
     .select(
-      'ordering_enabled,service_fee_percent,bank_bin,bank_name,bank_account_number,bank_account_name,transfer_prefix,updated_at'
+      'ordering_enabled,service_fee_percent,auto_open_enabled,pending_max_items,session_idle_hours,bank_bin,bank_name,bank_account_number,bank_account_name,transfer_prefix,updated_at'
     )
     .single();
 

@@ -30,10 +30,15 @@ export async function POST(request: Request) {
       ? 429
       : msg.includes('temporarily disabled')
         ? 503
-        : msg.includes('session is not open') || msg.includes('bill already finalized')
+        : msg.includes('session is not open') ||
+            msg.includes('bill already finalized') ||
+            msg.includes('pending staff confirmation')
           ? 409
           : 400;
-    return NextResponse.json({ error: error.message }, { status });
+    const errorMessage = msg.includes('pending staff confirmation')
+      ? 'Bàn đang chờ nhân viên xác nhận, chưa thể gửi thêm order.'
+      : error.message;
+    return NextResponse.json({ error: errorMessage }, { status });
   }
   return NextResponse.json(data, { status: 201 });
 }

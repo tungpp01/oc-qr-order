@@ -8,7 +8,7 @@ export async function GET() {
   );
   const { data, error } = await supabase
     .from('settings')
-    .select('ordering_enabled,service_fee_percent,updated_at')
+    .select('ordering_enabled,service_fee_percent,auto_open_enabled,pending_max_items,session_idle_hours,updated_at')
     .eq('id', 1)
     .maybeSingle();
 
@@ -16,6 +16,9 @@ export async function GET() {
   return NextResponse.json({
     ordering_enabled: data?.ordering_enabled ?? true,
     service_fee_percent: data?.service_fee_percent ?? 0,
+    auto_open_enabled: data?.auto_open_enabled ?? true,
+    pending_max_items: data?.pending_max_items ?? 20,
+    session_idle_hours: data?.session_idle_hours ?? 4,
     updated_at: data?.updated_at ?? null,
   });
 }
